@@ -44,6 +44,7 @@ namespace rNotes
         private string _currentPath;
         private bool _loading;
         private bool _dirty;
+        private bool _readOnly;
         private int _wordCount;
         private string _message = "";
 
@@ -392,13 +393,13 @@ namespace rNotes
             }
 
             SeedFirstRun();
+            SetMessage("");
             RefreshList(null, null);
             if (_list.Items.Count > 0 && _list.SelectedIndex < 0)
             {
                 _list.SelectedIndex = 0;
             }
             UpdateCaretReadout();
-            SetMessage("");
             SaveSettings();
         }
 
@@ -411,7 +412,15 @@ namespace rNotes
                 return;
             }
 
-            _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+            string path = _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+            try
+            {
+                NoteStore.SetReadOnly(path, true);
+            }
+            catch (IOException)
+            {
+                // The guide is still usable without the attribute; the editor decides from it.
+            }
         }
 
         private void RefreshList(string filter, string selectPath)
@@ -539,10 +548,14 @@ namespace rNotes
             _autosave.Stop();
             _cfg.LastNote = path;
 
+            _readOnly = NoteStore.IsReadOnly(path);
+            _editor.ReadOnly = _readOnly;
+            _editor.BackColor = Theme.Editor;
+
             ShowEmptyState(false);
             RefreshWordCount();
-            Text = "rNotes - " + NoteStore.Title(path);
-            SetMessage("");
+            UpdateTitle();
+            SetMessage(_readOnly ? "Read-only note - Ctrl+Shift+L unlocks it" : "");
             UpdateCountReadout();
         }
 
@@ -609,6 +622,8 @@ namespace rNotes
                 _loading = false;
                 _editor.ClearUndo();
                 Text = "rNotes";
+                _readOnly = false;
+                _editor.ReadOnly = false;
                 ShowEmptyState(true);
                 RefreshWordCount();
             }
@@ -633,6 +648,7 @@ namespace rNotes
                 {
                     path = _store.CreateUnique("Welcome", null);
                     _store.Write(path, NoteStore.WelcomeText());
+                    NoteStore.SetReadOnly(path, true);
                     created = true;
                 }
                 catch (IOException ex)
@@ -702,7 +718,7 @@ namespace rNotes
 
         private void SaveCurrent(bool report)
         {
-            if (_currentPath == null || !_dirty)
+            if (_currentPath == null || !_dirty || _readOnly)
             {
                 return;
             }
@@ -835,6 +851,16 @@ namespace rNotes
             _cfg.Save();
         }
 
+        private void UpdateTitle()
+        {
+            if (_currentPath == null)
+            {
+                Text = "rNotes";
+                return;
+            }
+            Text = "rNotes - " + NoteStore.Title(_currentPath) + (_readOnly ? "  (read-only)" : "");
+        }
+
         private void UpdateCaretReadout()
         {
             if (_currentPath == null)
@@ -918,6 +944,43 @@ namespace rNotes
             _status.LeftText = text;
         }
 
+        private void ToggleReadOnly()
+        {
+            if (_currentPath == null)
+            {
+                return;
+            }
+
+            bool makeWritable = _readOnly;
+            if (!makeWritable)
+            {
+                // Locking keeps whatever has been typed; an unsaved edit must land first.
+                SaveCurrent(false);
+            }
+
+            try
+            {
+                NoteStore.SetReadOnly(_currentPath, !makeWritable);
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not change the file attributes: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not change the file attributes: " + ex.Message);
+                return;
+            }
+
+            _readOnly = !makeWritable;
+            _editor.ReadOnly = _readOnly;
+            UpdateTitle();
+            SetMessage(_readOnly
+                ? "Locked - this note is read-only (Ctrl+Shift+L unlocks)"
+                : "Unlocked - this note can be edited");
+        }
+
         private void OnFormKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.N)
@@ -929,6 +992,12 @@ namespace rNotes
             else if (e.Control && e.KeyCode == Keys.F)
             {
                 _search.FocusInput();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+            else if (e.Control && e.Shift && e.KeyCode == Keys.L)
+            {
+                ToggleReadOnly();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }

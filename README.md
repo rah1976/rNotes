@@ -48,6 +48,7 @@ Copy the folder to another machine and the notes come with it. Deleting
 | `Ctrl+N` | New note |
 | `Ctrl+F` | Focus the search box |
 | `Ctrl+S` | Save now |
+| `Ctrl+Shift+L` | Toggle read-only for the open note |
 | `Enter` in search | Open the match, or create a note |
 | `Esc` in search | Clear the filter |
 | `Enter` in the list | Move focus into the editor |

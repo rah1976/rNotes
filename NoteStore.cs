@@ -82,7 +82,37 @@ namespace rNotes
 
         public void Delete(string path)
         {
+            // A read-only note would make File.Delete throw; clearing the flag is part of deleting it.
+            if (IsReadOnly(path))
+            {
+                SetReadOnly(path, false);
+            }
             File.Delete(path);
+        }
+
+        public static bool IsReadOnly(string path)
+        {
+            try
+            {
+                return (File.GetAttributes(path) & FileAttributes.ReadOnly) == FileAttributes.ReadOnly;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        public static void SetReadOnly(string path, bool readOnly)
+        {
+            FileAttributes attributes = File.GetAttributes(path);
+            attributes = readOnly
+                ? attributes | FileAttributes.ReadOnly
+                : attributes & ~FileAttributes.ReadOnly;
+            File.SetAttributes(path, attributes);
         }
 
         public static string Sanitize(string name)

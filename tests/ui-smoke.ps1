@@ -110,7 +110,7 @@ Shot $h "01-start"
 
 $welcome = Join-Path $notesDir "Welcome.md"
 Assert (Test-Path $welcome) "first run seeds notes\Welcome.md"
-Assert ($proc.MainWindowTitle -eq "rNotes - Welcome") "title names the open note: '$($proc.MainWindowTitle)'"
+Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "title names the open note: '$($proc.MainWindowTitle)'"
 Assert (Test-Path $cfgPath) "settings file is created next to the exe"
 
 # ---------------------------------------------------------------- new note
@@ -142,7 +142,7 @@ Start-Sleep -Milliseconds 600
 ClickClient $h 90 92
 Start-Sleep -Milliseconds 700
 $proc.Refresh()
-Assert ($proc.MainWindowTitle -eq "rNotes - Welcome") "search 'Wel' narrows the list to Welcome: '$($proc.MainWindowTitle)'"
+Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "search 'Wel' narrows the list to Welcome: '$($proc.MainWindowTitle)'"
 Shot $h "03-search"
 Activate $h
 [System.Windows.Forms.SendKeys]::SendWait("^f")
@@ -154,7 +154,7 @@ Activate $h
 ClickClient $h 90 104
 Start-Sleep -Milliseconds 500
 $proc.Refresh()
-Assert ($proc.MainWindowTitle -eq "rNotes - Welcome") "list row click selects Welcome: '$($proc.MainWindowTitle)'"
+Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "list row click selects Welcome: '$($proc.MainWindowTitle)'"
 ClickClient $h 82 20
 Start-Sleep -Milliseconds 900
 Shot $h "04-delete-confirm"

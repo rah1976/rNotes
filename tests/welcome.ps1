@@ -71,6 +71,10 @@ function Shot($h, $name) {
   $bmp.Dispose()
 }
 
+function WindowTitle($h) {
+  return ([System.Windows.Automation.AutomationElement]::FromHandle($h)).Current.Name
+}
+
 function StatusText($h) {
   $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
   $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -105,13 +109,41 @@ Assert ($text -match "## Heading two") "the guide shows hash headings"
 Assert ($text -match '```') "the guide shows a fenced code block"
 Assert ($text -match "> A quote") "the guide shows a quote"
 
+$attrs = (Get-Item $path).Attributes
+Assert (($attrs -band [IO.FileAttributes]::ReadOnly) -ne 0) "the guide is read-only on disk"
+Assert ((WindowTitle $h) -like "*read-only*") ("the title marks the note read-only: '" + (WindowTitle $h) + "'")
+
+Activate $h
+ClickAt $h 600 340
+[System.Windows.Forms.SendKeys]::SendWait("zzz")
+Start-Sleep -Milliseconds 700
+$after = Get-Content -Raw -LiteralPath $path
+Assert ($after -eq $text) "typing does not modify a read-only note"
+Assert ((StatusText $h) -match "Read-only") "the status bar says the note is read-only"
+
+[System.Windows.Forms.SendKeys]::SendWait("^+l")
+Start-Sleep -Milliseconds 600
+$attrs2 = (Get-Item $path).Attributes
+Assert (($attrs2 -band [IO.FileAttributes]::ReadOnly) -eq 0) "Ctrl+Shift+L unlocks the note"
+[System.Windows.Forms.SendKeys]::SendWait("X")
+Start-Sleep -Milliseconds 400
+[System.Windows.Forms.SendKeys]::SendWait("^s")
+Start-Sleep -Milliseconds 700
+$edited = Get-Content -Raw -LiteralPath $path
+Assert ($edited -ne $text) "an unlocked note can be edited and saved"
+
+[System.Windows.Forms.SendKeys]::SendWait("^+l")
+Start-Sleep -Milliseconds 600
+$attrs3 = (Get-Item $path).Attributes
+Assert (($attrs3 -band [IO.FileAttributes]::ReadOnly) -ne 0) "Ctrl+Shift+L locks it again"
+
 $status1 = StatusText $h
 Write-Output ("status: " + $status1)
 Assert ($status1 -match "\d+ words") "status bar shows the word count"
 
 ClickAt $h 112 20
 Start-Sleep -Milliseconds 600
-Assert ($p.MainWindowTitle -eq "rNotes - Welcome") "the book button opens the guide"
+Assert ((WindowTitle $h) -like "rNotes - Welcome*") ("the book button opens the guide: '" + (WindowTitle $h) + "'")
 
 ClickAt $h 82 20
 Start-Sleep -Milliseconds 700
@@ -124,8 +156,9 @@ Start-Sleep -Milliseconds 900
 Assert (Test-Path $path) "the book button recreates the guide"
 $text2 = Get-Content -Raw -LiteralPath $path
 Assert ($text2 -match "Welcome to rNotes" -and $text2 -match "How to format") "the recreated guide is complete"
-$p.Refresh()
-Assert ($p.MainWindowTitle -eq "rNotes - Welcome") "the recreated guide opens"
+Assert ((WindowTitle $h) -like "rNotes - Welcome*") "the recreated guide opens"
+$attrs4 = (Get-Item $path).Attributes
+Assert (($attrs4 -band [IO.FileAttributes]::ReadOnly) -ne 0) "the recreated guide is read-only again"
 Shot $h "02-recreated"
 
 $p.CloseMainWindow() | Out-Null
