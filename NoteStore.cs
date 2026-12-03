@@ -660,7 +660,9 @@ namespace rNotes
                 "- The gear button opens the settings window, where you pick the font and size\r\n" +
                 "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
                 "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n" +
-                "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n";
+                "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n" +
+                "- The icons above the editor export this note as HTML or PDF into the exports folder\r\n" +
+                "- Ctrl+Shift+F searches inside this note; Enter next, Shift+Enter previous, Esc clears\r\n";
         }
     }
 }

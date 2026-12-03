@@ -27,6 +27,8 @@ namespace rNotes
         private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
         private Font _baseFont;
         private bool _applying;
+        private string _searchTerm = "";
+        private int _searchCurrent = -1;
 
         public event EventHandler CaretMoved;
 
@@ -119,6 +121,57 @@ namespace rNotes
         {
             _idle.Stop();
             ApplyFormatting();
+        }
+
+        /// <summary>
+        /// Paints every occurrence of the term in the document, with the current
+        /// match stronger than the rest. An empty term clears the highlights.
+        /// </summary>
+        public void SetSearch(string term, int current)
+        {
+            _searchTerm = term ?? "";
+            _searchCurrent = current;
+            if (!IsHandleCreated)
+            {
+                return;
+            }
+
+            int selStart = SelectionStart;
+            int selLength = SelectionLength;
+            bool wasApplying = _applying;
+            _applying = true;
+            try
+            {
+                SelectAll();
+                SelectionBackColor = BackColor;
+                ApplySearchHighlights(Text);
+            }
+            finally
+            {
+                Select(selStart, selLength);
+                _applying = wasApplying;
+            }
+        }
+
+        private void ApplySearchHighlights(string text)
+        {
+            if (_searchTerm.Length == 0 || text.Length == 0)
+            {
+                return;
+            }
+
+            int start = 0;
+            while (start <= text.Length - _searchTerm.Length)
+            {
+                int index = text.IndexOf(_searchTerm, start, StringComparison.OrdinalIgnoreCase);
+                if (index < 0)
+                {
+                    break;
+                }
+                Select(index, _searchTerm.Length);
+                SelectionBackColor = index == _searchCurrent ? Theme.SearchCurrent : Theme.SearchHighlight;
+                start = index + Math.Max(1, _searchTerm.Length);
+            }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -342,6 +395,8 @@ namespace rNotes
 
                     StyleInline(line, offset);
                 }
+
+                ApplySearchHighlights(text);
             }
             finally
             {

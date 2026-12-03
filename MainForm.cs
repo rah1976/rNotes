@@ -35,6 +35,11 @@ namespace rNotes
         private readonly Panel _editorHost;
         private readonly MarkdownEditor _editor;
         private readonly Panel _emptyPanel;
+        private readonly Panel _editorToolbar;
+        private readonly IconButton _btnExportHtml;
+        private readonly IconButton _btnExportPdf;
+        private readonly NoteSearchBox _find;
+        private int _findIndex = -1;
 
         private readonly StatusBarControl _status;
         private readonly Timer _autosave;
@@ -205,6 +210,58 @@ namespace rNotes
                 }
             };
 
+            _editorToolbar = new Panel();
+            _editorToolbar.Dock = DockStyle.Top;
+            _editorToolbar.Height = 40;
+            _editorToolbar.BackColor = Theme.Window;
+            _editorToolbar.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border))
+                {
+                    e.Graphics.DrawLine(pen, 0, _editorToolbar.Height - 1, _editorToolbar.Width, _editorToolbar.Height - 1);
+                }
+            };
+
+            _btnExportHtml = new IconButton(IconKind.ExportHtml);
+            _btnExportHtml.AccessibleName = "Export note to HTML";
+            _btnExportHtml.AccessibleRole = AccessibleRole.PushButton;
+            _btnExportHtml.Location = new Point(8, 6);
+            _btnExportHtml.Click += delegate { ExportNote(true); };
+
+            _btnExportPdf = new IconButton(IconKind.ExportPdf);
+            _btnExportPdf.AccessibleName = "Export note to PDF";
+            _btnExportPdf.AccessibleRole = AccessibleRole.PushButton;
+            _btnExportPdf.Location = new Point(38, 6);
+            _btnExportPdf.Click += delegate { ExportNote(false); };
+
+            _find = new NoteSearchBox("Search in note");
+            _find.AccessibleName = "Search in note";
+            _find.AccessibleRole = AccessibleRole.Text;
+            _find.Dock = DockStyle.Fill;
+            _find.QueryChanged += OnFindQueryChanged;
+            _find.Submit += OnFindSubmit;
+            _find.CancelPressed += OnFindCancel;
+
+            var findHost = new Panel();
+            findHost.Dock = DockStyle.Right;
+            findHost.Width = 250;
+            findHost.Padding = new Padding(8, 6, 8, 6);
+            findHost.BackColor = Theme.Window;
+            findHost.Controls.Add(_find);
+
+            _editorToolbar.Controls.Add(_btnExportHtml);
+            _editorToolbar.Controls.Add(_btnExportPdf);
+            _editorToolbar.Controls.Add(findHost);
+
+            _tips.SetToolTip(_btnExportHtml, "Export note to HTML (exports folder)");
+            _tips.SetToolTip(_btnExportPdf, "Export note to PDF (exports folder)");
+
+            var editorPane = new Panel();
+            editorPane.Dock = DockStyle.Fill;
+            editorPane.BackColor = Theme.Window;
+            editorPane.Controls.Add(_editorHost);
+            editorPane.Controls.Add(_editorToolbar);
+
             _split = new SplitContainer();
             _split.Dock = DockStyle.Fill;
             _split.BackColor = Theme.Border;
@@ -213,7 +270,7 @@ namespace rNotes
             _split.Panel1.BackColor = Theme.Window;
             _split.Panel2.BackColor = Theme.Window;
             _split.Panel1.Controls.Add(_side);
-            _split.Panel2.Controls.Add(_editorHost);
+            _split.Panel2.Controls.Add(editorPane);
 
             _status = new StatusBarControl();
             _status.Dock = DockStyle.Bottom;
@@ -242,6 +299,7 @@ namespace rNotes
             // a font the document is not using.
             _cfg.FontName = _editor.BaseFont.Name;
             UpdateCaretReadout();
+            UpdateEditorTools();
         }
 
         private static Icon LoadAppIcon()
@@ -432,6 +490,7 @@ namespace rNotes
                 _list.SelectedIndex = 0;
             }
             UpdateCaretReadout();
+            UpdateEditorTools();
             SaveSettings();
         }
 
@@ -644,6 +703,9 @@ namespace rNotes
             }
 
             _currentPath = path;
+            _find.Clear();
+            ClearFind();
+            UpdateEditorTools();
             _loading = true;
             try
             {
@@ -744,6 +806,9 @@ namespace rNotes
                 _currentPath = null;
                 _dirty = false;
                 _autosave.Stop();
+                _find.Clear();
+                ClearFind();
+                UpdateEditorTools();
                 _loading = true;
                 _editor.Text = "";
                 _loading = false;
@@ -1308,6 +1373,171 @@ namespace rNotes
             _status.LeftText = text;
         }
 
+        // ------------------------------------------------------------- exports
+
+        private void ExportNote(bool html)
+        {
+            if (_currentPath == null)
+            {
+                SetMessage("No note to export");
+                return;
+            }
+
+            try
+            {
+                string path = html
+                    ? NoteExporter.ExportHtml(NoteStore.Title(_currentPath), _editor.Text)
+                    : NoteExporter.ExportPdf(NoteStore.Title(_currentPath), _editor.Text);
+                SetMessage("Exported " + Path.GetFileName(path) + " to the exports folder");
+            }
+            catch (Exception ex)
+            {
+                SetMessage("Could not export note: " + ex.Message);
+            }
+        }
+
+        private void UpdateEditorTools()
+        {
+            bool hasNote = _currentPath != null;
+            _btnExportHtml.Enabled = hasNote;
+            _btnExportPdf.Enabled = hasNote;
+            _find.Enabled = hasNote;
+        }
+
+        // ---------------------------------------------------------------- find
+
+        private void OnFindQueryChanged(object sender, EventArgs e)
+        {
+            string term = _find.Query;
+            if (term.Length == 0)
+            {
+                ClearFind();
+                return;
+            }
+            if (_currentPath == null)
+            {
+                return;
+            }
+            ShowFindResult(term, FindInNote(term, 0, true));
+        }
+
+        private void OnFindSubmit(object sender, EventArgs e)
+        {
+            string term = _find.Query;
+            if (term.Length == 0 || _currentPath == null)
+            {
+                return;
+            }
+
+            bool reverse = (Control.ModifierKeys & Keys.Shift) == Keys.Shift;
+            int start;
+            if (_findIndex < 0)
+            {
+                start = reverse ? _editor.TextLength : 0;
+            }
+            else
+            {
+                start = reverse ? _findIndex - 1 : _findIndex + term.Length;
+            }
+            ShowFindResult(term, FindInNote(term, start, !reverse));
+        }
+
+        private void OnFindCancel(object sender, EventArgs e)
+        {
+            ClearFind();
+            _editor.Focus();
+        }
+
+        /// <summary>
+        /// Finds the next occurrence after <paramref name="start"/>, wrapping at the
+        /// end of the note. The comparison ignores case.
+        /// </summary>
+        private int FindInNote(string term, int start, bool forward)
+        {
+            string text = _editor.Text;
+            if (term.Length == 0 || text.Length == 0)
+            {
+                return -1;
+            }
+
+            if (forward)
+            {
+                if (start < 0)
+                {
+                    start = 0;
+                }
+                if (start > text.Length)
+                {
+                    start = text.Length;
+                }
+                int index = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                if (index < 0 && start > 0)
+                {
+                    index = text.IndexOf(term, 0, StringComparison.OrdinalIgnoreCase);
+                }
+                return index;
+            }
+
+            if (start >= text.Length)
+            {
+                start = text.Length - 1;
+            }
+            int reverseIndex = start < 0
+                ? -1
+                : text.LastIndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+            if (reverseIndex < 0 && start < text.Length - 1)
+            {
+                reverseIndex = text.LastIndexOf(term, text.Length - 1, StringComparison.OrdinalIgnoreCase);
+            }
+            return reverseIndex;
+        }
+
+        private void ShowFindResult(string term, int index)
+        {
+            _findIndex = index;
+            if (index < 0)
+            {
+                _editor.SetSearch(term, -1);
+                SetMessage("No matches for \"" + term + "\"");
+                return;
+            }
+
+            _editor.SetSearch(term, index);
+            _editor.SelectionStart = index + term.Length;
+            _editor.SelectionLength = 0;
+            _editor.ScrollToCaret();
+            int count = CountMatches(term);
+            SetMessage(count == 1 ? "1 match" : count + " matches");
+        }
+
+        private int CountMatches(string term)
+        {
+            string text = _editor.Text;
+            int count = 0;
+            int start = 0;
+            while (term.Length > 0 && start <= text.Length - term.Length)
+            {
+                int index = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                if (index < 0)
+                {
+                    break;
+                }
+                count++;
+                start = index + Math.Max(1, term.Length);
+            }
+            return count;
+        }
+
+        private void ClearFind()
+        {
+            _findIndex = -1;
+            _editor.SetSearch("", -1);
+            if (_find.Query.Length == 0)
+            {
+                SetMessage("");
+            }
+        }
+
         private void OnFormKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.N)
@@ -1316,9 +1546,38 @@ namespace rNotes
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }
+            else if (e.Control && e.Shift && e.KeyCode == Keys.F)
+            {
+                if (_currentPath == null)
+                {
+                    SetMessage("No note to search");
+                }
+                else
+                {
+                    _find.FocusInput();
+                }
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
             else if (e.Control && e.KeyCode == Keys.F)
             {
                 _search.FocusInput();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.F3)
+            {
+                if (_currentPath != null)
+                {
+                    if (_find.Query.Length == 0)
+                    {
+                        _find.FocusInput();
+                    }
+                    else
+                    {
+                        OnFindSubmit(this, EventArgs.Empty);
+                    }
+                }
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }

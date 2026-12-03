@@ -13,7 +13,9 @@ namespace rNotes
         Search,
         Delete,
         Welcome,
-        Settings
+        Settings,
+        ExportHtml,
+        ExportPdf
     }
 
     /// <summary>A flat toolbar button that paints its own glyph.</summary>
@@ -73,7 +75,7 @@ namespace rNotes
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Window);
 
-            if (_hover || _down)
+            if (Enabled && (_hover || _down))
             {
                 using (GraphicsPath path = Theme.RoundedRect(new Rectangle(1, 1, Width - 2, Height - 2), 5))
                 using (var brush = new SolidBrush(_down ? Theme.Border : Theme.Hover))
@@ -82,7 +84,7 @@ namespace rNotes
                 }
             }
 
-            Color fg = _hover ? Color.White : Theme.Text;
+            Color fg = !Enabled ? Theme.Muted : (_hover ? Color.White : Theme.Text);
             float cx = Width / 2f;
             float cy = Height / 2f;
             using (var pen = new Pen(fg, 1.4f))
@@ -137,6 +139,25 @@ namespace rNotes
                             g.DrawLine(pen, cx + dx * 5f, cy + dy * 5f, cx + dx * 7f, cy + dy * 7f);
                         }
                         break;
+
+                    case IconKind.ExportHtml:
+                        // </> - the note leaves as a web page
+                        g.DrawLine(pen, cx - 2f, cy - 5f, cx - 7f, cy);
+                        g.DrawLine(pen, cx - 7f, cy, cx - 2f, cy + 5f);
+                        g.DrawLine(pen, cx + 2f, cy - 5f, cx + 7f, cy);
+                        g.DrawLine(pen, cx + 7f, cy, cx + 2f, cy + 5f);
+                        g.DrawLine(pen, cx + 1.5f, cy - 6.5f, cx - 1.5f, cy + 6.5f);
+                        break;
+
+                    case IconKind.ExportPdf:
+                        // a page with a downward arrow
+                        g.DrawRectangle(pen, cx - 7f, cy - 7f, 9f, 12f);
+                        g.DrawLine(pen, cx - 5f, cy - 4f, cx, cy - 4f);
+                        g.DrawLine(pen, cx - 5f, cy - 1f, cx, cy - 1f);
+                        g.DrawLine(pen, cx + 4f, cy - 2f, cx + 4f, cy + 6f);
+                        g.DrawLine(pen, cx + 1f, cy + 3f, cx + 4f, cy + 6f);
+                        g.DrawLine(pen, cx + 7f, cy + 3f, cx + 4f, cy + 6f);
+                        break;
                 }
             }
         }
@@ -154,6 +175,7 @@ namespace rNotes
         private readonly TextBox _box;
         private readonly Font _italicFont = new Font("Segoe UI", 9.75f, FontStyle.Italic);
         private readonly Font _regularFont = new Font("Segoe UI", 9.75f, FontStyle.Regular);
+        private readonly string _cue;
         private bool _focused;
 
         public event EventHandler QueryChanged;
@@ -177,7 +199,13 @@ namespace rNotes
         }
 
         public NoteSearchBox()
+            : this("Search or create note")
         {
+        }
+
+        public NoteSearchBox(string cue)
+        {
+            _cue = string.IsNullOrEmpty(cue) ? "Search" : cue;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Height = 28;
@@ -185,7 +213,7 @@ namespace rNotes
 
             _box = new TextBox();
             _box.BorderStyle = BorderStyle.None;
-            _box.AccessibleName = "Search or create note";
+            _box.AccessibleName = _cue;
             _box.BackColor = Theme.Window;
             _box.ForeColor = Theme.Text;
             _box.Font = _italicFont;
@@ -198,6 +226,10 @@ namespace rNotes
             _box.GotFocus += delegate { _focused = true; Invalidate(); };
             _box.LostFocus += delegate { _focused = false; Invalidate(); };
             _box.KeyDown += OnBoxKeyDown;
+            _box.HandleCreated += delegate
+            {
+                SendMessage(_box.Handle, EM_SETCUEBANNER, (IntPtr)1, _cue);
+            };
             Controls.Add(_box);
         }
 
@@ -216,7 +248,7 @@ namespace rNotes
             base.OnHandleCreated(e);
             if (_box.IsHandleCreated)
             {
-                SendMessage(_box.Handle, EM_SETCUEBANNER, (IntPtr)1, "Search or create note");
+                SendMessage(_box.Handle, EM_SETCUEBANNER, (IntPtr)1, _cue);
             }
         }
 
@@ -225,7 +257,7 @@ namespace rNotes
             base.OnCreateControl();
             if (_box.IsHandleCreated)
             {
-                SendMessage(_box.Handle, EM_SETCUEBANNER, (IntPtr)1, "Search or create note");
+                SendMessage(_box.Handle, EM_SETCUEBANNER, (IntPtr)1, _cue);
             }
         }
 

@@ -25,6 +25,8 @@ namespace rNotes
         public static readonly Color BoldText = Color.FromArgb(236, 236, 236);
         public static readonly Color LineHighlight = Color.FromArgb(45, 44, 44);
         public static readonly Color Field = Color.FromArgb(37, 36, 36);
+        public static readonly Color SearchHighlight = Color.FromArgb(82, 68, 30);
+        public static readonly Color SearchCurrent = Color.FromArgb(150, 96, 30);
 
         /// <summary>
         /// One 9.5 pt face for every drop-down. Allocating a Font per opening put a

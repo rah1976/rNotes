@@ -36,5 +36,10 @@ namespace rNotes
         {
             get { return Path.Combine(Root, "rnotes.cfg"); }
         }
+
+        public static string ExportsFolder
+        {
+            get { return Path.Combine(Root, "exports"); }
+        }
     }
 }
