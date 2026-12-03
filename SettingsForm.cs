@@ -23,6 +23,7 @@ namespace rNotes
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        private readonly ChoiceListBox _editorList;
         private readonly ChoiceListBox _fontList;
         private readonly ChoiceListBox _sizeList;
         private readonly PillButton _closeButton;
@@ -35,7 +36,10 @@ namespace rNotes
         /// <summary>Raised when a pick is made. The values are applied live.</summary>
         public Action<string, float> FontChosen { get; set; }
 
-        public SettingsForm(string fontName, float fontSize)
+        /// <summary>Raised when the editor surface is chosen; applied at once.</summary>
+        public Action<EditorMode> EditorChosen { get; set; }
+
+        public SettingsForm(string fontName, float fontSize, EditorMode editorMode)
         {
             _fontName = fontName;
             _fontSize = fontSize;
@@ -53,18 +57,36 @@ namespace rNotes
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
 
+            var editorLabel = new Label();
+            editorLabel.Text = "Editor";
+            editorLabel.AutoSize = true;
+            editorLabel.BackColor = Theme.Window;
+            editorLabel.ForeColor = Theme.Muted;
+            editorLabel.Font = Theme.MenuFont;
+            editorLabel.Location = new Point(16, 8);
+
+            _editorList = new ChoiceListBox();
+            _editorList.AccessibleName = "Editor";
+            _editorList.AccessibleRole = AccessibleRole.List;
+            _editorList.SetBounds(16, 30, 448, 54);
+            _editorList.Items.Add("Built-in editor");
+            _editorList.Items.Add("Monaco (web view)");
+            _editorList.TabIndex = 0;
+            _editorList.SelectedIndexChanged += OnEditorSelected;
+
             var fontLabel = new Label();
             fontLabel.Text = "Font";
             fontLabel.AutoSize = true;
             fontLabel.BackColor = Theme.Window;
             fontLabel.ForeColor = Theme.Muted;
             fontLabel.Font = Theme.MenuFont;
-            fontLabel.Location = new Point(16, 12);
+            fontLabel.Location = new Point(16, 96);
 
             _fontList = new ChoiceListBox();
             _fontList.AccessibleName = "Font family";
             _fontList.AccessibleRole = AccessibleRole.List;
-            _fontList.SetBounds(16, 34, 300, 328);
+            _fontList.SetBounds(16, 118, 300, 244);
+            _fontList.TabIndex = 1;
             foreach (string family in FontFamilies())
             {
                 _fontList.Items.Add(family);
@@ -77,12 +99,13 @@ namespace rNotes
             sizeLabel.BackColor = Theme.Window;
             sizeLabel.ForeColor = Theme.Muted;
             sizeLabel.Font = Theme.MenuFont;
-            sizeLabel.Location = new Point(332, 12);
+            sizeLabel.Location = new Point(332, 96);
 
             _sizeList = new ChoiceListBox();
             _sizeList.AccessibleName = "Font size";
             _sizeList.AccessibleRole = AccessibleRole.List;
-            _sizeList.SetBounds(332, 34, 132, 328);
+            _sizeList.SetBounds(332, 118, 132, 244);
+            _sizeList.TabIndex = 2;
             foreach (float size in Sizes)
             {
                 _sizeList.Items.Add(size.ToString("0.#", CultureInfo.InvariantCulture));
@@ -94,6 +117,7 @@ namespace rNotes
             _closeButton.Text = "Close";
             _closeButton.AccessibleName = "Close settings";
             _closeButton.AccessibleRole = AccessibleRole.PushButton;
+            _closeButton.TabIndex = 3;
             _closeButton.SetBounds(388, 376, 76, 26);
             _closeButton.Click += delegate { HideSettings(); };
 
@@ -109,23 +133,27 @@ namespace rNotes
                 ApplyFont();
             };
 
+            Controls.Add(editorLabel);
+            Controls.Add(_editorList);
             Controls.Add(fontLabel);
             Controls.Add(_fontList);
             Controls.Add(sizeLabel);
             Controls.Add(_sizeList);
             Controls.Add(_closeButton);
 
-            SetValues(fontName, fontSize);
+            SetValues(fontName, fontSize, editorMode);
         }
 
-        /// <summary>Shows the family and size the editor is actually using.</summary>
-        public void SetValues(string family, float size)
+        /// <summary>Shows the family, size and editor surface actually in use.</summary>
+        public void SetValues(string family, float size, EditorMode editorMode)
         {
             _updating = true;
             try
             {
                 _fontName = family;
                 _fontSize = size;
+
+                _editorList.SelectedIndex = editorMode == EditorMode.Monaco ? 1 : 0;
 
                 int familyIndex = IndexOf(_fontList, family);
                 if (familyIndex >= 0)
@@ -194,6 +222,20 @@ namespace rNotes
                 }
             }
             return -1;
+        }
+
+        private void OnEditorSelected(object sender, EventArgs e)
+        {
+            if (_updating || _editorList.SelectedIndex < 0)
+            {
+                return;
+            }
+            EditorMode mode = _editorList.SelectedIndex == 1 ? EditorMode.Monaco : EditorMode.BuiltIn;
+            Action<EditorMode> chosen = EditorChosen;
+            if (chosen != null)
+            {
+                chosen(mode);
+            }
         }
 
         private void OnFontSelected(object sender, EventArgs e)

@@ -47,6 +47,16 @@ namespace rNotes
 
         private SettingsForm _settingsForm;
 
+        private Control _monacoControl;
+        private string _monacoText = "";
+        private int _monacoLine = 1;
+        private int _monacoColumn = 1;
+        private int _monacoSelectionStart;
+        private int _monacoSelectionLength;
+        private bool _monacoFailed;
+        private string _monacoFailureMessage;
+        private bool _closing;
+
         private string _currentPath;
         private bool _loading;
         private bool _dirty;
@@ -106,7 +116,7 @@ namespace rNotes
             _list.Dock = DockStyle.Fill;
             _list.SelectedIndexChanged += OnListSelectionChanged;
             _list.KeyDown += OnListKeyDown;
-            _list.DoubleClick += delegate { _editor.Focus(); };
+            _list.DoubleClick += delegate { FocusEditor(); };
 
             _search = new NoteSearchBox();
             _search.AccessibleName = "Search notes";
@@ -302,6 +312,430 @@ namespace rNotes
             UpdateEditorTools();
         }
 
+        // --------------------------------------------------------- editor modes
+
+        private bool MonacoActive
+        {
+            get { return _cfg.Editor == EditorMode.Monaco && _monacoControl != null; }
+        }
+
+        private MonacoEditorHost MonacoHost()
+        {
+            return _monacoControl as MonacoEditorHost;
+        }
+
+        private string CurrentText()
+        {
+            return MonacoActive ? _monacoText : _editor.Text;
+        }
+
+        private int CurrentTextLength()
+        {
+            return CurrentText().Length;
+        }
+
+        private int CurrentSelectionStart()
+        {
+            return MonacoActive ? _monacoSelectionStart : _editor.SelectionStart;
+        }
+
+        private int CurrentSelectionLength()
+        {
+            return MonacoActive ? _monacoSelectionLength : _editor.SelectionLength;
+        }
+
+        private void FocusEditor()
+        {
+            if (MonacoActive)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.FocusEditor(false);
+                }
+                return;
+            }
+            _editor.Focus();
+        }
+
+        /// <summary>
+        /// A RichEdit HWND is re-shown by the dock layout even after Visible=false,
+        /// and while the WebView2 is active it would sit over the browser and take
+        /// the clicks. Detach it instead; the text survives with the control.
+        /// </summary>
+        private void ShowBuiltInEditor(bool show)
+        {
+            if (show)
+            {
+                if (!_editorHost.Controls.Contains(_editor))
+                {
+                    _editorHost.Controls.Add(_editor);
+                }
+                _editor.Dock = DockStyle.Fill;
+                _editor.Bounds = new Rectangle(0, 0, _editorHost.ClientSize.Width, _editorHost.ClientSize.Height);
+                _editor.Visible = true;
+                _editor.BringToFront();
+                return;
+            }
+
+            _editor.Visible = false;
+            _editor.Dock = DockStyle.None;
+            _editor.Bounds = Rectangle.Empty;
+            if (_editorHost.Controls.Contains(_editor))
+            {
+                _editorHost.Controls.Remove(_editor);
+            }
+        }
+
+        private void FocusEditorEnd()
+        {
+            if (MonacoActive)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.FocusEditor(true);
+                }
+                return;
+            }
+            _editor.Focus();
+            _editor.SelectionStart = _editor.TextLength;
+            _editor.SelectionLength = 0;
+        }
+
+        private void FocusEditorStart()
+        {
+            if (MonacoActive)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.FocusEditor(false);
+                    host.Select(0, 0);
+                }
+                return;
+            }
+            _editor.Focus();
+            _editor.SelectionStart = 0;
+            _editor.SelectionLength = 0;
+        }
+
+        private void FocusFindBox()
+        {
+            if (_currentPath == null)
+            {
+                SetMessage("No note to search");
+                return;
+            }
+            _find.FocusInput();
+        }
+
+        private void FindNextShortcut()
+        {
+            if (_currentPath == null)
+            {
+                return;
+            }
+            if (_find.Query.Length == 0)
+            {
+                _find.FocusInput();
+            }
+            else
+            {
+                OnFindSubmit(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>
+        /// Creates the WebView2 editor on first use. All WebView2-dependent code is
+        /// kept in MonacoEditorHost, so a build whose folder lacks the WebView2
+        /// assemblies still starts and edits notes with the built-in editor.
+        /// </summary>
+        private bool EnsureMonaco()
+        {
+            if (_monacoControl != null)
+            {
+                return true;
+            }
+            if (_monacoFailed)
+            {
+                return false;
+            }
+
+            UseWaitCursor = true;
+            try
+            {
+                // Creation lives in its own method: when the WebView2 assemblies
+                // are absent, the JIT failure happens inside this try and the app
+                // falls back instead of dying on a missing type.
+                Control host = CreateMonacoHost();
+                _editorHost.Controls.Add(host);
+                _monacoControl = host;
+                WireMonacoHost(host);
+                // The WebView2 is a separate HWND (airspace): the RichTextBox must
+                // move out of both the paint order and the hit-test order, or the
+                // user types into the invisible built-in editor underneath.
+                ShowBuiltInEditor(false);
+                _editorHost.Padding = new Padding(1);
+                host.BringToFront();
+                StartMonacoHost(host);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _monacoFailed = true;
+                string reason = (ex is FileNotFoundException || ex is TypeLoadException)
+                    ? "the WebView2 files are missing beside the exe"
+                    : ex.Message;
+                _monacoFailureMessage = "Monaco editor unavailable, using the built-in editor: " + reason;
+                if (_monacoControl != null)
+                {
+                    _editorHost.Controls.Remove(_monacoControl);
+                    _monacoControl.Dispose();
+                    _monacoControl = null;
+                }
+                ShowBuiltInEditor(true);
+                _editorHost.Padding = new Padding(28, 16, 20, 10);
+                SetMessage(_monacoFailureMessage);
+                return false;
+            }
+            finally
+            {
+                UseWaitCursor = false;
+            }
+        }
+
+        private static Control CreateMonacoHost()
+        {
+            var host = new MonacoEditorHost();
+            host.Dock = DockStyle.Fill;
+            host.Visible = false;
+            return host;
+        }
+
+        private void WireMonacoHost(Control control)
+        {
+            MonacoEditorHost host = (MonacoEditorHost)control;
+            host.TextChangedByUser += delegate { OnMonacoTextChanged(); };
+            host.CaretMoved += OnMonacoCaretMoved;
+            host.SaveRequested += delegate { OnMonacoSave(); };
+            host.NewNoteRequested += delegate { NewNote(); };
+            host.SearchNotesRequested += delegate { _search.FocusInput(); };
+            host.FindInNoteRequested += delegate { FocusFindBox(); };
+            host.FindNextRequested += delegate { FindNextShortcut(); };
+            host.FontZoomRequested += OnEditorFontZoom;
+            host.Failed += OnMonacoFailed;
+        }
+
+        private void StartMonacoHost(Control control)
+        {
+            MonacoEditorHost host = (MonacoEditorHost)control;
+            host.SetFont(_cfg.FontName, _cfg.FontSize);
+            host.Start();
+        }
+
+        /// <summary>
+        /// Switches the editing surface without losing the open text. The pick is
+        /// written to rnotes.cfg immediately, so the next launch starts the same way.
+        /// </summary>
+        private void SetEditorMode(EditorMode mode)
+        {
+            if (mode == _cfg.Editor && (mode == EditorMode.BuiltIn || _monacoControl != null))
+            {
+                return;
+            }
+
+            string text = CurrentText();
+            int selectionStart = CurrentSelectionStart();
+            int selectionLength = CurrentSelectionLength();
+            bool wasDirty = _dirty;
+            string previousMessage = _message;
+
+            if (mode == EditorMode.Monaco)
+            {
+                if (!EnsureMonaco())
+                {
+                    if (_settingsForm != null)
+                    {
+                        _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
+                    }
+                    return;
+                }
+
+                _cfg.Editor = EditorMode.Monaco;
+                _cfg.Save();
+                _monacoText = text;
+                _monacoLine = 1;
+                _monacoColumn = 1;
+                _monacoSelectionStart = Math.Min(selectionStart, text.Length);
+                _monacoSelectionLength = Math.Min(selectionLength, text.Length - _monacoSelectionStart);
+
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.SetFont(_cfg.FontName, _cfg.FontSize);
+                    host.SetText(text);
+                    host.Select(_monacoSelectionStart, _monacoSelectionLength);
+                }
+                _editorHost.Padding = new Padding(1);
+            }
+            else
+            {
+                _cfg.Editor = EditorMode.BuiltIn;
+                _cfg.Save();
+
+                if (_monacoControl != null)
+                {
+                    _monacoControl.Visible = false;
+                }
+                _editorHost.Padding = new Padding(28, 16, 20, 10);
+
+                bool wasLoading = _loading;
+                _loading = true;
+                try
+                {
+                    ShowBuiltInEditor(true);
+                    _editor.Text = text;
+                }
+                finally
+                {
+                    _loading = wasLoading;
+                }
+
+                int start = Math.Max(0, Math.Min(selectionStart, _editor.TextLength));
+                int length = Math.Max(0, Math.Min(selectionLength, _editor.TextLength - start));
+                _editor.Select(start, length);
+                _editor.ReformatNow();
+                _editor.ClearUndo();
+                _editor.Focus();
+            }
+
+            _editorHost.PerformLayout();
+            if (MonacoActive)
+            {
+                ShowBuiltInEditor(false);
+                if (_monacoControl != null)
+                {
+                    _monacoControl.Visible = _currentPath != null && !_emptyPanel.Visible;
+                    _monacoControl.BringToFront();
+                }
+            }
+            else
+            {
+                ShowBuiltInEditor(true);
+            }
+            if (_emptyPanel.Visible)
+            {
+                _emptyPanel.Bounds = _editorHost.ClientRectangle;
+                _emptyPanel.BringToFront();
+            }
+
+            RefreshWordCount();
+            UpdateCaretReadout();
+            _editorHost.Invalidate();
+
+            // Re-attaching the RichTextBox and restyling it raises TextChanged;
+            // changing the surface does not change the document.
+            _dirty = wasDirty;
+            if (!wasDirty)
+            {
+                _autosave.Stop();
+            }
+            SetMessage(previousMessage);
+        }
+
+        private void OnMonacoTextChanged()
+        {
+            MonacoEditorHost host = MonacoHost();
+            if (host != null)
+            {
+                _monacoText = host.DocumentText;
+            }
+            if (_loading || _currentPath == null)
+            {
+                return;
+            }
+            _dirty = true;
+            _autosave.Stop();
+            _autosave.Start();
+            RefreshWordCount();
+            SetMessage("Unsaved changes");
+        }
+
+        private void OnMonacoCaretMoved(int line, int column, int start, int length)
+        {
+            _monacoLine = line > 0 ? line : 1;
+            _monacoColumn = column > 0 ? column : 1;
+            _monacoSelectionStart = start;
+            _monacoSelectionLength = length;
+            UpdateCaretReadout();
+            _editorHost.Invalidate();
+        }
+
+        private void OnMonacoSave()
+        {
+            if (_currentPath == null)
+            {
+                return;
+            }
+            if (!_dirty)
+            {
+                SetMessage("No changes to save");
+            }
+            SaveCurrent(true);
+        }
+
+        /// <summary>
+        /// A machine without the WebView2 Evergreen runtime (or a copied folder
+        /// missing the two WebView2 assemblies) keeps working: the app falls back
+        /// to the built-in editor and says why in the status bar.
+        /// </summary>
+        private void OnMonacoFailed(string message)
+        {
+            _monacoFailed = true;
+            if (_closing)
+            {
+                return;
+            }
+            if (_cfg.Editor == EditorMode.Monaco)
+            {
+                string text = _monacoText;
+                _cfg.Editor = EditorMode.BuiltIn;
+                _cfg.Save();
+
+                if (_monacoControl != null)
+                {
+                    _monacoControl.Visible = false;
+                }
+                _editorHost.Padding = new Padding(28, 16, 20, 10);
+
+                bool wasLoading = _loading;
+                _loading = true;
+                try
+                {
+                    ShowBuiltInEditor(true);
+                    _editor.Text = text;
+                }
+                finally
+                {
+                    _loading = wasLoading;
+                }
+                _editor.SelectionStart = Math.Min(_monacoSelectionStart, _editor.TextLength);
+                _editor.SelectionLength = 0;
+                _editor.ReformatNow();
+                ShowEmptyState(_currentPath == null);
+                RefreshWordCount();
+                UpdateCaretReadout();
+                _editorHost.PerformLayout();
+                if (_settingsForm != null)
+                {
+                    _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, EditorMode.BuiltIn);
+                }
+            }
+            _monacoFailureMessage = "Monaco editor unavailable, using the built-in editor: " + message;
+            SetMessage(_monacoFailureMessage);
+        }
+
         private static Icon LoadAppIcon()
         {
             try
@@ -325,6 +759,12 @@ namespace rNotes
                 {
                     _settingsForm.Dispose();
                     _settingsForm = null;
+                }
+                // The built-in editor is detached while Monaco is active, so the
+                // form's normal child disposal would miss it.
+                if (_editor != null && _editor.Parent == null)
+                {
+                    _editor.Dispose();
                 }
                 if (_tips != null)
                 {
@@ -404,6 +844,14 @@ namespace rNotes
         private void ShowEmptyState(bool show)
         {
             _emptyPanel.Visible = show;
+            if (_monacoControl != null)
+            {
+                _monacoControl.Visible = !show && MonacoActive;
+                if (_monacoControl.Visible)
+                {
+                    _monacoControl.BringToFront();
+                }
+            }
             if (show)
             {
                 _emptyPanel.Bounds = _editorHost.ClientRectangle;
@@ -422,7 +870,7 @@ namespace rNotes
 
         private void DrawCaretMarker(Graphics g)
         {
-            if (!_editor.Visible || _editor.TextLength == 0)
+            if (MonacoActive || !_editor.Visible || _editor.TextLength == 0)
             {
                 return;
             }
@@ -449,6 +897,11 @@ namespace rNotes
 
             ApplyDarkTitleBar();
             _editor.ApplyDarkScrollbars();
+            if (_cfg.Editor == EditorMode.Monaco && !EnsureMonaco())
+            {
+                _cfg.Editor = EditorMode.BuiltIn;
+                _cfg.Save();
+            }
 
             _split.Panel1MinSize = 140;
             _split.Panel2MinSize = 320;
@@ -492,6 +945,10 @@ namespace rNotes
             UpdateCaretReadout();
             UpdateEditorTools();
             SaveSettings();
+            if (!string.IsNullOrEmpty(_monacoFailureMessage))
+            {
+                SetMessage(_monacoFailureMessage);
+            }
         }
 
         // ---------------------------------------------------------------- notes
@@ -656,7 +1113,7 @@ namespace rNotes
         {
             if (e.KeyCode == Keys.Enter)
             {
-                _editor.Focus();
+                FocusEditor();
                 e.SuppressKeyPress = true;
             }
             else if (e.KeyCode == Keys.Delete && _list.SelectedItem != null)
@@ -709,17 +1166,37 @@ namespace rNotes
             _loading = true;
             try
             {
-                _editor.Text = text;
+                if (MonacoActive)
+                {
+                    _monacoText = text;
+                    _monacoLine = 1;
+                    _monacoColumn = 1;
+                    _monacoSelectionStart = 0;
+                    _monacoSelectionLength = 0;
+                    MonacoEditorHost host = MonacoHost();
+                    if (host != null)
+                    {
+                        host.SetText(text);
+                        host.Select(0, 0);
+                    }
+                }
+                else
+                {
+                    _editor.Text = text;
+                }
             }
             finally
             {
                 _loading = false;
             }
 
-            _editor.SelectionStart = 0;
-            _editor.SelectionLength = 0;
-            _editor.ReformatNow();
-            _editor.ClearUndo();
+            if (!MonacoActive)
+            {
+                _editor.SelectionStart = 0;
+                _editor.SelectionLength = 0;
+                _editor.ReformatNow();
+                _editor.ClearUndo();
+            }
             _dirty = false;
             _autosave.Stop();
             _cfg.LastNote = path;
@@ -762,9 +1239,7 @@ namespace rNotes
             _list.SelectedIndex = IndexOfPath(path);
             _list.Focus();
             OpenNote(path);
-            _editor.Focus();
-            _editor.SelectionStart = _editor.TextLength;
-            _editor.SelectionLength = 0;
+            FocusEditorEnd();
             SetMessage("Created " + NoteStore.Title(path));
         }
 
@@ -810,9 +1285,34 @@ namespace rNotes
                 ClearFind();
                 UpdateEditorTools();
                 _loading = true;
-                _editor.Text = "";
-                _loading = false;
-                _editor.ClearUndo();
+                try
+                {
+                    if (MonacoActive)
+                    {
+                        _monacoText = "";
+                        _monacoLine = 1;
+                        _monacoColumn = 1;
+                        _monacoSelectionStart = 0;
+                        _monacoSelectionLength = 0;
+                        MonacoEditorHost host = MonacoHost();
+                        if (host != null)
+                        {
+                            host.SetText("");
+                        }
+                    }
+                    else
+                    {
+                        _editor.Text = "";
+                    }
+                }
+                finally
+                {
+                    _loading = false;
+                }
+                if (!MonacoActive)
+                {
+                    _editor.ClearUndo();
+                }
                 Text = "rNotes";
                 ShowEmptyState(true);
                 RefreshWordCount();
@@ -938,19 +1438,40 @@ namespace rNotes
             if (string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
             {
                 // The file changed underneath the open note; reload the editor from disk.
+                string fresh = _store.Read(path);
                 _loading = true;
                 try
                 {
-                    _editor.Text = _store.Read(path);
+                    if (MonacoActive)
+                    {
+                        _monacoText = fresh;
+                        _monacoLine = 1;
+                        _monacoColumn = 1;
+                        _monacoSelectionStart = 0;
+                        _monacoSelectionLength = 0;
+                        MonacoEditorHost host = MonacoHost();
+                        if (host != null)
+                        {
+                            host.SetText(fresh);
+                            host.Select(0, 0);
+                        }
+                    }
+                    else
+                    {
+                        _editor.Text = fresh;
+                    }
                 }
                 finally
                 {
                     _loading = false;
                 }
-                _editor.SelectionStart = 0;
-                _editor.SelectionLength = 0;
-                _editor.ReformatNow();
-                _editor.ClearUndo();
+                if (!MonacoActive)
+                {
+                    _editor.SelectionStart = 0;
+                    _editor.SelectionLength = 0;
+                    _editor.ReformatNow();
+                    _editor.ClearUndo();
+                }
                 _dirty = false;
                 _autosave.Stop();
                 ShowEmptyState(false);
@@ -962,8 +1483,7 @@ namespace rNotes
                 OpenNote(path);
             }
 
-            _editor.Focus();
-            _editor.SelectionStart = 0;
+            FocusEditorStart();
             SetMessage(reloaded ? "Welcome note reloaded" : "Welcome note created");
         }
 
@@ -1005,8 +1525,7 @@ namespace rNotes
             RefreshList(null, path);
             _list.SelectedIndex = IndexOfPath(path);
             OpenNote(path);
-            _editor.Focus();
-            _editor.SelectionStart = _editor.TextLength;
+            FocusEditorEnd();
             SetMessage("Created " + NoteStore.Title(path));
         }
 
@@ -1038,7 +1557,7 @@ namespace rNotes
                 return true;
             }
 
-            string text = _editor.Text;
+            string text = CurrentText();
             try
             {
                 _store.Write(_currentPath, text);
@@ -1136,8 +1655,29 @@ namespace rNotes
             int newEnd = updated.IndexOfAny(new[] { '\r', '\n' });
             string newFirst = newEnd < 0 ? updated : updated.Substring(0, newEnd);
 
-            int selectionStart = _editor.SelectionStart;
-            int selectionEnd = selectionStart + _editor.SelectionLength;
+            int selectionStart = CurrentSelectionStart();
+            int selectionEnd = selectionStart + CurrentSelectionLength();
+
+            int delta = newFirst.Length - length;
+            int newStart = selectionStart >= length ? selectionStart + delta : Math.Min(selectionStart, newFirst.Length);
+            int newEndSelection = selectionEnd >= length ? selectionEnd + delta : Math.Min(selectionEnd, newFirst.Length);
+            newStart = Math.Max(0, Math.Min(updated.Length, newStart));
+            newEndSelection = Math.Max(newStart, Math.Min(updated.Length, newEndSelection));
+
+            if (MonacoActive)
+            {
+                _monacoText = updated;
+                _monacoSelectionStart = newStart;
+                _monacoSelectionLength = newEndSelection - newStart;
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.SetText(updated);
+                    host.Select(newStart, newEndSelection - newStart);
+                }
+                return updated;
+            }
+
             bool wasLoading = _loading;
             _loading = true;
             try
@@ -1150,11 +1690,6 @@ namespace rNotes
                 _loading = wasLoading;
             }
 
-            int delta = newFirst.Length - length;
-            int newStart = selectionStart >= length ? selectionStart + delta : Math.Min(selectionStart, newFirst.Length);
-            int newEndSelection = selectionEnd >= length ? selectionEnd + delta : Math.Min(selectionEnd, newFirst.Length);
-            newStart = Math.Max(0, Math.Min(_editor.TextLength, newStart));
-            newEndSelection = Math.Max(newStart, Math.Min(_editor.TextLength, newEndSelection));
             _editor.Select(newStart, newEndSelection - newStart);
             _editor.ReformatNow();
             return updated;
@@ -1176,6 +1711,7 @@ namespace rNotes
                 }
             }
 
+            _closing = true;
             SaveSettings();
 
             base.OnFormClosing(e);
@@ -1200,12 +1736,13 @@ namespace rNotes
         {
             if (_settingsForm == null)
             {
-                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize);
+                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
                 _settingsForm.FontChosen = SetEditorFont;
+                _settingsForm.EditorChosen = SetEditorMode;
             }
             else
             {
-                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize);
+                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
             }
 
             if (_settingsForm.Visible)
@@ -1261,6 +1798,14 @@ namespace rNotes
             // uninstalled, a broken name); the settings follow the font that is
             // really on screen.
             _cfg.FontName = _editor.BaseFont.Name;
+            if (_monacoControl != null)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.SetFont(_cfg.FontName, size);
+                }
+            }
             _fontSave.Stop();
             if (save)
             {
@@ -1272,7 +1817,7 @@ namespace rNotes
             }
             if (_settingsForm != null)
             {
-                _settingsForm.SetValues(_cfg.FontName, size);
+                _settingsForm.SetValues(_cfg.FontName, size, _cfg.Editor);
             }
         }
 
@@ -1294,21 +1839,31 @@ namespace rNotes
                 return;
             }
 
-            int index = _editor.SelectionStart;
-            int line = _editor.GetLineFromCharIndex(index) + 1;
-            int first = _editor.GetFirstCharIndexFromLine(line - 1);
-            if (first < 0)
+            int line;
+            int column;
+            if (MonacoActive)
             {
-                first = 0;
+                line = _monacoLine;
+                column = _monacoColumn;
             }
-            int column = index - first + 1;
+            else
+            {
+                int index = _editor.SelectionStart;
+                line = _editor.GetLineFromCharIndex(index) + 1;
+                int first = _editor.GetFirstCharIndexFromLine(line - 1);
+                if (first < 0)
+                {
+                    first = 0;
+                }
+                column = index - first + 1;
+            }
             string words = _wordCount == 1 ? "1 word" : _wordCount + " words";
             _status.RightText = line + ":" + column + "   ·   " + words + "      v" + AppInfo.ShortVersion;
         }
 
         private void RefreshWordCount()
         {
-            _wordCount = _currentPath == null ? 0 : CountWords(_editor.Text);
+            _wordCount = _currentPath == null ? 0 : CountWords(CurrentText());
             UpdateCaretReadout();
         }
 
@@ -1425,9 +1980,10 @@ namespace rNotes
                 bool dark = dialog.Dark;
                 try
                 {
+                    string noteText = CurrentText();
                     string written = html
-                        ? NoteExporter.ExportHtml(path, title, _editor.Text, dark, overwrite)
-                        : NoteExporter.ExportPdf(path, _editor.Text, dark, overwrite);
+                        ? NoteExporter.ExportHtml(path, title, noteText, dark, overwrite)
+                        : NoteExporter.ExportPdf(path, noteText, dark, overwrite);
                     SetMessage("Exported " + Path.GetFileName(written) + " to the exports folder (" +
                         (dark ? "dark" : "light") + ")");
                 }
@@ -1485,7 +2041,7 @@ namespace rNotes
             int start;
             if (_findIndex < 0)
             {
-                start = reverse ? _editor.TextLength : 0;
+                start = reverse ? CurrentTextLength() : 0;
             }
             else
             {
@@ -1497,7 +2053,7 @@ namespace rNotes
         private void OnFindCancel(object sender, EventArgs e)
         {
             ClearFind();
-            _editor.Focus();
+            FocusEditor();
         }
 
         /// <summary>
@@ -1506,7 +2062,7 @@ namespace rNotes
         /// </summary>
         private int FindInNote(string term, int start, bool forward)
         {
-            string text = _editor.Text;
+            string text = CurrentText();
             if (term.Length == 0 || text.Length == 0)
             {
                 return -1;
@@ -1549,22 +2105,44 @@ namespace rNotes
             _findIndex = index;
             if (index < 0)
             {
-                _editor.SetSearch(term, -1);
+                if (MonacoActive)
+                {
+                    MonacoEditorHost host = MonacoHost();
+                    if (host != null)
+                    {
+                        host.SetSearch(term, -1);
+                    }
+                }
+                else
+                {
+                    _editor.SetSearch(term, -1);
+                }
                 SetMessage("No matches for \"" + term + "\"");
                 return;
             }
 
-            _editor.SetSearch(term, index);
-            _editor.SelectionStart = index + term.Length;
-            _editor.SelectionLength = 0;
-            _editor.ScrollToCaret();
+            if (MonacoActive)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.SetSearch(term, index);
+                }
+            }
+            else
+            {
+                _editor.SetSearch(term, index);
+                _editor.SelectionStart = index + term.Length;
+                _editor.SelectionLength = 0;
+                _editor.ScrollToCaret();
+            }
             int count = CountMatches(term);
             SetMessage(count == 1 ? "1 match" : count + " matches");
         }
 
         private int CountMatches(string term)
         {
-            string text = _editor.Text;
+            string text = CurrentText();
             int count = 0;
             int start = 0;
             while (term.Length > 0 && start <= text.Length - term.Length)
@@ -1583,7 +2161,18 @@ namespace rNotes
         private void ClearFind()
         {
             _findIndex = -1;
-            _editor.SetSearch("", -1);
+            if (MonacoActive)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null)
+                {
+                    host.ClearSearch();
+                }
+            }
+            else
+            {
+                _editor.SetSearch("", -1);
+            }
             if (_find.Query.Length == 0)
             {
                 SetMessage("");

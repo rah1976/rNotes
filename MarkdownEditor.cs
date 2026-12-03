@@ -177,6 +177,7 @@ namespace rNotes
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            ApplyDarkScrollbars();
         }
 
         /// <summary>Asks the scrollbar to draw in the dark theme on Windows 10 1809+.</summary>

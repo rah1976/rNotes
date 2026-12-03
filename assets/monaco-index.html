@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:;">
+  <title>rNotes editor</title>
+  <link rel="stylesheet" data-name="vs/editor/editor.main" href="vs/editor/editor.main.css">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #201f1f; }
+    #editor { position: absolute; inset: 0; }
+    .rnotes-find-match { background-color: rgba(224, 87, 26, 0.24); border-radius: 2px; }
+    .rnotes-find-current { background-color: rgba(224, 87, 26, 0.58); border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <div id="editor"></div>
+  <script src="vs/loader.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      var post = function (message) {
+        if (window.chrome && window.chrome.webview) {
+          window.chrome.webview.postMessage(message);
+        }
+      };
+
+      var editor = null;
+      var model = null;
+      var suppress = false;
+      var searchIds = [];
+      var currentIds = [];
+
+      function clearSearch() {
+        if (!editor) { return; }
+        searchIds = editor.deltaDecorations(searchIds, []);
+        currentIds = editor.deltaDecorations(currentIds, []);
+      }
+
+      function sendCursor() {
+        if (!editor) { return; }
+        var position = editor.getPosition();
+        if (!position) { return; }
+        var selection = editor.getSelection();
+        var start = 0;
+        var length = 0;
+        if (selection) {
+          start = model.getOffsetAt(selection.getStartPosition());
+          var end = model.getOffsetAt(selection.getEndPosition());
+          length = Math.max(0, end - start);
+        }
+        post({
+          type: 'cursor',
+          line: position.lineNumber,
+          column: position.column,
+          start: start,
+          length: length
+        });
+      }
+
+      function doSearch(term, start) {
+        if (!editor || !term) { clearSearch(); return; }
+        clearSearch();
+        var matches = model.findMatches(term, false, false, false, null, false);
+        if (!matches.length) { return; }
+
+        var decorations = [];
+        var current = -1;
+        for (var i = 0; i < matches.length; i++) {
+          decorations.push({
+            range: matches[i].range,
+            options: { inlineClassName: 'rnotes-find-match' }
+          });
+          if (current < 0 && model.getOffsetAt(matches[i].range.getStartPosition()) >= start) {
+            current = i;
+          }
+        }
+        if (current < 0) { current = 0; }
+
+        searchIds = editor.deltaDecorations(searchIds, decorations);
+        currentIds = editor.deltaDecorations(currentIds, [{
+          range: matches[current].range,
+          options: { inlineClassName: 'rnotes-find-current' }
+        }]);
+
+        var range = matches[current].range;
+        editor.setSelection(range);
+        editor.revealRangeInCenter(range, monaco.editor.ScrollType.Smooth);
+        sendCursor();
+      }
+
+      require.config({ paths: { vs: 'vs' } });
+
+      self.MonacoEnvironment = {
+        getWorkerUrl: function () { return 'vs/base/worker/workerMain.js'; }
+      };
+
+      require(['vs/editor/editor.main'], function () {
+        monaco.editor.defineTheme('rnotes-dark', {
+          base: 'vs-dark',
+          inherit: true,
+          rules: [
+            { token: '', foreground: 'd4d4d4' },
+            { token: 'keyword', foreground: '9eb6ff' },
+            { token: 'string', foreground: '7e9e6a' },
+            { token: 'comment', foreground: '767472' },
+            { token: 'number', foreground: 'cea578' },
+            { token: 'variable', foreground: '67a3e8' },
+            { token: 'type', foreground: '9eb6ff' },
+            { token: 'delimiter', foreground: '8c8a88' },
+            { token: 'emphasis', fontStyle: 'italic' },
+            { token: 'strong', fontStyle: 'bold' }
+          ],
+          colors: {
+            'editor.background': '#201f1f',
+            'editor.foreground': '#d4d4d4',
+            'editorCursor.foreground': '#e0571a',
+            'editor.lineHighlightBackground': '#262525',
+            'editor.lineHighlightBorder': '#00000000',
+            'editor.selectionBackground': '#3d3a37',
+            'editor.inactiveSelectionBackground': '#2e2c2b',
+            'editor.selectionHighlightBackground': '#363330',
+            'editorLineNumber.foreground': '#5a5858',
+            'editorLineNumber.activeForeground': '#b8b6b6',
+            'editorIndentGuide.background1': '#333130',
+            'editorIndentGuide.activeBackground1': '#4a4745',
+            'editorWidget.background': '#2a2929',
+            'editorWidget.border': '#3a3838',
+            'editorSuggestWidget.background': '#2a2929',
+            'editorSuggestWidget.border': '#3a3838',
+            'editorHoverWidget.background': '#2a2929',
+            'editorHoverWidget.border': '#3a3838',
+            'editorGutter.background': '#201f1f',
+            'scrollbarSlider.background': '#3a383880',
+            'scrollbarSlider.hoverBackground': '#4a4745b0',
+            'scrollbarSlider.activeBackground': '#5a5755c0',
+            'editorOverviewRuler.border': '#201f1f'
+          }
+        });
+
+        model = monaco.editor.createModel('', 'markdown');
+        editor = monaco.editor.create(document.getElementById('editor'), {
+          model: model,
+          theme: 'rnotes-dark',
+          automaticLayout: true,
+          wordWrap: 'on',
+          wrappingIndent: 'same',
+          minimap: { enabled: false },
+          lineNumbers: 'on',
+          glyphMargin: false,
+          folding: true,
+          fontSize: 15,
+          fontFamily: 'Segoe UI',
+          scrollBeyondLastLine: false,
+          renderLineHighlight: 'line',
+          smoothScrolling: true,
+          cursorBlinking: 'smooth',
+          cursorSmoothCaretAnimation: 'on',
+          padding: { top: 10, bottom: 10 },
+          contextmenu: true,
+          tabSize: 4,
+          insertSpaces: true,
+          wordBasedSuggestions: 'off',
+          quickSuggestions: false,
+          suggestOnTriggerCharacters: false,
+          occurrencesHighlight: 'off',
+          selectionHighlight: false,
+          renderWhitespace: 'none',
+          stickyScroll: { enabled: false },
+          overviewRulerLanes: 0,
+          guides: { indentation: true },
+          scrollbar: {
+            verticalScrollbarSize: 10,
+            horizontalScrollbarSize: 10,
+            useShadows: false
+          }
+        });
+
+        model.onDidChangeContent(function () {
+          if (!suppress) {
+            post({ type: 'change', text: model.getValue() });
+          }
+        });
+        editor.onDidChangeCursorPosition(sendCursor);
+        editor.onDidChangeCursorSelection(sendCursor);
+
+        document.addEventListener('keydown', function (e) {
+          var key = (e.key || '').toLowerCase();
+          if (e.ctrlKey && !e.altKey && key === 's') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'save' });
+          } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'n') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'new' });
+          } else if (e.ctrlKey && e.shiftKey && key === 'f') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'findInNote' });
+          } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'f') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'searchNotes' });
+          } else if (e.key === 'F3') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'findNext' });
+          }
+        }, true);
+
+        document.addEventListener('wheel', function (e) {
+          if (e.ctrlKey) {
+            e.preventDefault();
+            post({ type: 'zoom', direction: e.deltaY < 0 ? 1 : -1 });
+          }
+        }, { passive: false, capture: true });
+
+        window.chrome.webview.addEventListener('message', function (event) {
+          var message = event.data || {};
+          switch (message.cmd) {
+            case 'init':
+              suppress = true;
+              model.setValue(message.text || '');
+              suppress = false;
+              editor.updateOptions({
+                fontFamily: message.family || 'Segoe UI',
+                fontSize: message.size || 15,
+                readOnly: !!message.readOnly
+              });
+              clearSearch();
+              break;
+            case 'setText':
+              suppress = true;
+              model.setValue(message.text || '');
+              suppress = false;
+              clearSearch();
+              break;
+            case 'setFont':
+              editor.updateOptions({
+                fontFamily: message.family || 'Segoe UI',
+                fontSize: message.size || 15
+              });
+              break;
+            case 'setReadOnly':
+              editor.updateOptions({ readOnly: !!message.value });
+              break;
+            case 'search':
+              doSearch(message.term || '', message.start || 0);
+              break;
+            case 'clearSearch':
+              clearSearch();
+              break;
+            case 'select':
+              var first = model.getPositionAt(message.start || 0);
+              var last = model.getPositionAt((message.start || 0) + (message.length || 0));
+              editor.setSelection({
+                startLineNumber: first.lineNumber,
+                startColumn: first.column,
+                endLineNumber: last.lineNumber,
+                endColumn: last.column
+              });
+              editor.revealPositionInCenter(first);
+              break;
+            case 'focus':
+              editor.focus();
+              if (message.toEnd) {
+                var end = model.getPositionAt(model.getValueLength());
+                editor.setPosition(end);
+                editor.revealPositionInCenter(end);
+              }
+              break;
+          }
+        });
+
+        sendCursor();
+        post({ type: 'ready' });
+      });
+    })();
+  </script>
+</body>
+</html>

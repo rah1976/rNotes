@@ -54,10 +54,18 @@ the left, the editor on the right.
   document stays plain text; colours are presentation only.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
-- **Settings window** behind the gear: pick an installed font family and size from
-  dark lists; the choice applies to the editor immediately and is remembered
-  between runs. The window opens centred on the main window, even after being
-  hidden and shown again.
+- **Settings window** behind the gear: choose the editor surface — the built-in
+  editor or Monaco in a WebView2 pane — then pick an installed font family and
+  size from dark lists. The editor choice and font apply immediately and are
+  remembered between runs. Monaco keeps the same dark palette and word wrap,
+  adds line numbers and a minimap-free markdown view, and answers `Ctrl+S`,
+  `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and `Ctrl`+wheel like the built-in
+  editor. Switching surfaces keeps the open note and its unsaved text.
+- **Monaco is bundled**: the editor ships inside the exe and is unpacked to
+  `editor\` beside the exe on first use, so it needs no network or installer.
+  It runs in the Microsoft Edge WebView2 Runtime. The built-in editor works on
+  its own; if the WebView2 files or runtime are missing, the app says so in the
+  status bar and falls back to the built-in editor (and records that choice).
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
   wheel down to the previous one; the choice is written to `rnotes.cfg` when the
   wheel stops.
@@ -76,13 +84,26 @@ Everything lives beside the executable:
 ```
 rNotes.exe
 rNotes.exe.config
-rnotes.cfg      settings (created on first run)
-notes\          your notes as .md files
-exports\        HTML and PDF exports (created on the first export)
+rnotes.cfg          settings (created on first run)
+notes\              your notes as .md files
+exports\            HTML and PDF exports (created on the first export)
+Microsoft.Web.WebView2.Core.dll
+Microsoft.Web.WebView2.WinForms.dll
+WebView2Loader.dll
+runtimes\           the WebView2 loader for this platform
+editor\             Monaco, unpacked on the first Monaco use
+webview2\           the WebView2 browser profile, created on first use
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
-`rnotes.cfg` only resets window size and font preferences. If the `notes` folder
+`rnotes.cfg` only resets window size, font and editor preferences; deleting
+`editor\` and `webview2\` only costs a re-unpack and a fresh browser profile on
+the next Monaco start. The built-in editor needs only `rNotes.exe`; the Monaco
+option needs the WebView2 files listed above and the Edge WebView2 Runtime. If
+the runtime is missing, install the Evergreen WebView2 Runtime from Microsoft
+(it is present on Windows 11 by default), or keep using the built-in editor.
+
+If the `notes` folder
 is removed while the app is running it is recreated on the next note; saves go
 through a temporary file and a replace, so an interrupted save cannot truncate a
 note.
@@ -115,7 +136,10 @@ Visual Studio is not).
 dotnet build rNotes.sln -c Release
 ```
 
-The executable lands in `bin\Release\net481\rNotes.exe`.
+The build restores `Microsoft.Web.WebView2` and embeds the Monaco zip in the
+exe; the executable and its WebView2 DLLs land in `bin\Release\net481\`. The
+build is x64 so the WebView2 loader matches the 64-bit browser runtime. Copy
+the whole folder, not just `rNotes.exe`, if Monaco should be available.
 
 The build number increments on every compile (`buildnumber.txt`), so the version
 runs `0.1.z` where `z` counts builds; the assembly version, the file version and
@@ -142,6 +166,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/zoom-center.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/long-name.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/exports.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/find.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/monaco.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -186,5 +211,10 @@ the file and leaves no copy, Keep both writes `Alpha 2.html` and `Alpha 2.pdf`
 without touching the first files, a third HTML export skips to `Alpha 3.html`,
 and Escape cancels before the theme dialog. `find.ps1` drives both search boxes: the sidebar filter
 and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
-no-match message and Escape. All fifteen run against a copy of the exe in
-`%TEMP%\...` so your own notes are never touched.
+no-match message and Escape. `monaco.ps1` starts on the Monaco surface, proves the
+WebView2 window is alive, types and saves with `Ctrl+S` and autosave, searches
+inside the note, switches to the built-in editor and back from the gear window,
+restarts, saves on a note switch and on close, and finally launches without the
+WebView2 files to prove the fallback. All sixteen run against a copy of the exe
+(and, for Monaco, its WebView2 files) in `%TEMP%\...` so your own notes are never
+touched.

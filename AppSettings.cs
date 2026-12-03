@@ -6,6 +6,13 @@ using System.Text;
 
 namespace rNotes
 {
+    /// <summary>Which surface edits the open note.</summary>
+    internal enum EditorMode
+    {
+        BuiltIn,
+        Monaco
+    }
+
     /// <summary>Small key=value settings file kept next to the exe.</summary>
     internal sealed class AppSettings
     {
@@ -15,6 +22,7 @@ namespace rNotes
         public int Top = int.MinValue;
         public bool Maximized;
         public int SidebarWidth = 190;
+        public EditorMode Editor = EditorMode.BuiltIn;
         public string FontName = "Segoe UI";
         public float FontSize = 11.5f;
         public string LastNote = "";
@@ -52,6 +60,7 @@ namespace rNotes
                         case "top": s.Top = ParseInt(value, s.Top); break;
                         case "maximized": s.Maximized = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "sidebar": s.SidebarWidth = ParseInt(value, s.SidebarWidth); break;
+                        case "editor": s.Editor = string.Equals(value, "monaco", StringComparison.OrdinalIgnoreCase) ? EditorMode.Monaco : EditorMode.BuiltIn; break;
                         case "font": if (value.Length > 0) s.FontName = value; break;
                         case "size": s.FontSize = ParseFloat(value, s.FontSize); break;
                         case "last": s.LastNote = value; break;
@@ -87,6 +96,7 @@ namespace rNotes
                     "top=" + Top.ToString(CultureInfo.InvariantCulture),
                     "maximized=" + (Maximized ? "1" : "0"),
                     "sidebar=" + SidebarWidth.ToString(CultureInfo.InvariantCulture),
+                    "editor=" + (Editor == EditorMode.Monaco ? "monaco" : "builtin"),
                     "font=" + FontName,
                     "size=" + FontSize.ToString("0.##", CultureInfo.InvariantCulture),
                     "last=" + LastNote

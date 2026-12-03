@@ -6,5 +6,7 @@ exports/
 *.user
 .vs/
 tests/shots/
+editor/
+webview2/
 __pycache__/
 *.pyc
