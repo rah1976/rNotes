@@ -13,7 +13,7 @@ namespace rNotes
     /// </summary>
     internal static class MonacoAssets
     {
-        public const string Version = "monaco-0.58.0-3";
+        public const string Version = "monaco-0.58.0-4";
 
         private const string ZipResource = "rNotes.monaco.zip";
         private const string HtmlResource = "rNotes.monaco.html";

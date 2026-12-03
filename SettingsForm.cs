@@ -24,6 +24,7 @@ namespace rNotes
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
         private readonly ChoiceListBox _editorList;
+        private readonly ChoiceListBox _lineNumberList;
         private readonly ChoiceListBox _fontList;
         private readonly ChoiceListBox _sizeList;
         private readonly PillButton _closeButton;
@@ -39,7 +40,10 @@ namespace rNotes
         /// <summary>Raised when the editor surface is chosen; applied at once.</summary>
         public Action<EditorMode> EditorChosen { get; set; }
 
-        public SettingsForm(string fontName, float fontSize, EditorMode editorMode)
+        /// <summary>Raised when the Monaco line-number pick changes; applied at once.</summary>
+        public Action<bool> LineNumbersChosen { get; set; }
+
+        public SettingsForm(string fontName, float fontSize, EditorMode editorMode, bool monacoLineNumbers)
         {
             _fontName = fontName;
             _fontSize = fontSize;
@@ -68,11 +72,28 @@ namespace rNotes
             _editorList = new ChoiceListBox();
             _editorList.AccessibleName = "Editor";
             _editorList.AccessibleRole = AccessibleRole.List;
-            _editorList.SetBounds(16, 30, 448, 54);
+            _editorList.SetBounds(16, 30, 300, 54);
             _editorList.Items.Add("Built-in editor");
             _editorList.Items.Add("Monaco");
             _editorList.TabIndex = 0;
             _editorList.SelectedIndexChanged += OnEditorSelected;
+
+            var lineNumberLabel = new Label();
+            lineNumberLabel.Text = "Monaco line numbers";
+            lineNumberLabel.AutoSize = true;
+            lineNumberLabel.BackColor = Theme.Window;
+            lineNumberLabel.ForeColor = Theme.Muted;
+            lineNumberLabel.Font = Theme.MenuFont;
+            lineNumberLabel.Location = new Point(332, 8);
+
+            _lineNumberList = new ChoiceListBox();
+            _lineNumberList.AccessibleName = "Monaco line numbers";
+            _lineNumberList.AccessibleRole = AccessibleRole.List;
+            _lineNumberList.SetBounds(332, 30, 132, 54);
+            _lineNumberList.Items.Add("On");
+            _lineNumberList.Items.Add("Off");
+            _lineNumberList.TabIndex = 1;
+            _lineNumberList.SelectedIndexChanged += OnLineNumberSelected;
 
             var fontLabel = new Label();
             fontLabel.Text = "Font";
@@ -86,7 +107,7 @@ namespace rNotes
             _fontList.AccessibleName = "Font family";
             _fontList.AccessibleRole = AccessibleRole.List;
             _fontList.SetBounds(16, 118, 300, 244);
-            _fontList.TabIndex = 1;
+            _fontList.TabIndex = 2;
             foreach (string family in FontFamilies())
             {
                 _fontList.Items.Add(family);
@@ -105,7 +126,7 @@ namespace rNotes
             _sizeList.AccessibleName = "Font size";
             _sizeList.AccessibleRole = AccessibleRole.List;
             _sizeList.SetBounds(332, 118, 132, 244);
-            _sizeList.TabIndex = 2;
+            _sizeList.TabIndex = 3;
             foreach (float size in Sizes)
             {
                 _sizeList.Items.Add(size.ToString("0.#", CultureInfo.InvariantCulture));
@@ -117,7 +138,7 @@ namespace rNotes
             _closeButton.Text = "Close";
             _closeButton.AccessibleName = "Close settings";
             _closeButton.AccessibleRole = AccessibleRole.PushButton;
-            _closeButton.TabIndex = 3;
+            _closeButton.TabIndex = 4;
             _closeButton.SetBounds(388, 376, 76, 26);
             _closeButton.Click += delegate { HideSettings(); };
 
@@ -135,17 +156,19 @@ namespace rNotes
 
             Controls.Add(editorLabel);
             Controls.Add(_editorList);
+            Controls.Add(lineNumberLabel);
+            Controls.Add(_lineNumberList);
             Controls.Add(fontLabel);
             Controls.Add(_fontList);
             Controls.Add(sizeLabel);
             Controls.Add(_sizeList);
             Controls.Add(_closeButton);
 
-            SetValues(fontName, fontSize, editorMode);
+            SetValues(fontName, fontSize, editorMode, monacoLineNumbers);
         }
 
-        /// <summary>Shows the family, size and editor surface actually in use.</summary>
-        public void SetValues(string family, float size, EditorMode editorMode)
+        /// <summary>Shows the family, size, editor surface and Monaco line numbers actually in use.</summary>
+        public void SetValues(string family, float size, EditorMode editorMode, bool monacoLineNumbers)
         {
             _updating = true;
             try
@@ -154,6 +177,7 @@ namespace rNotes
                 _fontSize = size;
 
                 _editorList.SelectedIndex = editorMode == EditorMode.Monaco ? 1 : 0;
+                _lineNumberList.SelectedIndex = monacoLineNumbers ? 0 : 1;
 
                 int familyIndex = IndexOf(_fontList, family);
                 if (familyIndex >= 0)
@@ -235,6 +259,19 @@ namespace rNotes
             if (chosen != null)
             {
                 chosen(mode);
+            }
+        }
+
+        private void OnLineNumberSelected(object sender, EventArgs e)
+        {
+            if (_updating || _lineNumberList.SelectedIndex < 0)
+            {
+                return;
+            }
+            Action<bool> chosen = LineNumbersChosen;
+            if (chosen != null)
+            {
+                chosen(_lineNumberList.SelectedIndex == 0);
             }
         }
 

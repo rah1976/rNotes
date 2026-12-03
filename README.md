@@ -56,10 +56,11 @@ the left, the editor on the right.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
 - **Settings window** behind the gear: choose the editor surface — the built-in
-  editor or Monaco — then pick an installed font family and
-  size from dark lists. The editor choice and font apply immediately and are
-  remembered between runs. Monaco keeps the same dark palette and word wrap,
-  adds line numbers and a minimap-free markdown view, and answers `Ctrl+S`,
+  editor or Monaco — pick whether Monaco shows line numbers, then pick an
+  installed font family and size from dark lists. The editor choice, the line
+  numbers and the font apply immediately and are remembered between runs. Monaco
+  keeps the same dark palette and word wrap, adds a minimap-free markdown view,
+  and answers `Ctrl+S`,
   `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and `Ctrl`+wheel like the built-in
   editor. Switching surfaces keeps the open note and its unsaved text.
 - **Monaco is bundled**: the editor ships inside the exe and is unpacked to
@@ -222,10 +223,12 @@ the file and leaves no copy, Keep both writes `Alpha 2.html` and `Alpha 2.pdf`
 without touching the first files, a third HTML export skips to `Alpha 3.html`,
 and Escape cancels before the theme dialog. `find.ps1` drives both search boxes: the sidebar filter
 and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
-no-match message and Escape. `monaco.ps1` starts on the Monaco surface, proves the
-WebView2 window is alive, types and saves with `Ctrl+S` and autosave, searches
-inside the note, switches to the built-in editor and back from the gear window,
-restarts, saves on a note switch and on close, and finally launches without the
-WebView2 files to prove the fallback. All sixteen run against a copy of the exe
+no-match message and Escape. `monaco.ps1` starts on the Monaco surface, proves
+the WebView2 window is alive, types and saves with `Ctrl+S` and autosave, searches
+inside the note, hides and shows Monaco's line numbers from the settings window
+(checking the gutter shift and the restart handshake), switches to the built-in
+editor and back from the gear window, restarts, saves on a note switch and on
+close, and finally launches without the WebView2 files to prove the fallback.
+All sixteen run against a copy of the exe
 (and, for Monaco, its WebView2 files) in `%TEMP%\...` so your own notes are never
 touched.

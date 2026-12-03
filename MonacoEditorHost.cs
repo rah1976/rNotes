@@ -29,6 +29,7 @@ namespace rNotes
         private string _family = "Segoe UI";
         private float _size = 11.5f;
         private bool _readOnly;
+        private bool _lineNumbers = true;
 
         private int _pendingSelectStart = -1;
         private int _pendingSelectLength;
@@ -160,6 +161,16 @@ namespace rNotes
             if (_ready)
             {
                 Post(new Dictionary<string, object> { { "cmd", "setReadOnly" }, { "value", value } });
+            }
+        }
+
+        /// <summary>Shows or hides Monaco's line-number gutter. The built-in editor ignores it.</summary>
+        public void SetLineNumbers(bool value)
+        {
+            _lineNumbers = value;
+            if (_ready)
+            {
+                Post(new Dictionary<string, object> { { "cmd", "lineNumbers" }, { "value", value } });
             }
         }
 
@@ -330,7 +341,8 @@ namespace rNotes
                 { "text", _text },
                 { "family", _family },
                 { "size", _size },
-                { "readOnly", _readOnly }
+                { "readOnly", _readOnly },
+                { "lineNumbers", _lineNumbers }
             });
 
             if (_pendingSelectStart >= 0)

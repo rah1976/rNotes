@@ -537,6 +537,7 @@ namespace rNotes
         {
             MonacoEditorHost host = (MonacoEditorHost)control;
             host.SetFont(_cfg.FontName, _cfg.FontSize);
+            host.SetLineNumbers(_cfg.MonacoLineNumbers);
             host.Start();
         }
 
@@ -563,7 +564,7 @@ namespace rNotes
                 {
                     if (_settingsForm != null)
                     {
-                        _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
+                        _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor, _cfg.MonacoLineNumbers);
                     }
                     return;
                 }
@@ -734,7 +735,7 @@ namespace rNotes
                 _editorHost.PerformLayout();
                 if (_settingsForm != null)
                 {
-                    _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, EditorMode.BuiltIn);
+                    _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, EditorMode.BuiltIn, _cfg.MonacoLineNumbers);
                 }
             }
             _monacoFailureMessage = "Monaco editor unavailable, using the built-in editor: " + message;
@@ -1741,13 +1742,14 @@ namespace rNotes
         {
             if (_settingsForm == null)
             {
-                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
+                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize, _cfg.Editor, _cfg.MonacoLineNumbers);
                 _settingsForm.FontChosen = SetEditorFont;
                 _settingsForm.EditorChosen = SetEditorMode;
+                _settingsForm.LineNumbersChosen = SetMonacoLineNumbers;
             }
             else
             {
-                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor);
+                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.Editor, _cfg.MonacoLineNumbers);
             }
 
             if (_settingsForm.Visible)
@@ -1765,6 +1767,23 @@ namespace rNotes
         private void SetEditorFont(string name, float size)
         {
             ApplyEditorFont(name, size, true);
+        }
+
+        /// <summary>
+        /// Shows or hides Monaco's line numbers and records the pick. The built-in
+        /// editor has no line numbers, so the setting only affects Monaco; it is
+        /// applied to the live editor when one exists and sent to the page at the
+        /// next start otherwise.
+        /// </summary>
+        private void SetMonacoLineNumbers(bool show)
+        {
+            _cfg.MonacoLineNumbers = show;
+            _cfg.Save();
+            MonacoEditorHost host = MonacoHost();
+            if (host != null)
+            {
+                host.SetLineNumbers(show);
+            }
         }
 
         /// <summary>
@@ -1822,7 +1841,7 @@ namespace rNotes
             }
             if (_settingsForm != null)
             {
-                _settingsForm.SetValues(_cfg.FontName, size, _cfg.Editor);
+                _settingsForm.SetValues(_cfg.FontName, size, _cfg.Editor, _cfg.MonacoLineNumbers);
             }
         }
 

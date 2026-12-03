@@ -315,7 +315,8 @@
               editor.updateOptions({
                 fontFamily: currentFamily,
                 fontSize: currentPx,
-                readOnly: !!message.readOnly
+                readOnly: !!message.readOnly,
+                lineNumbers: message.lineNumbers === false ? 'off' : 'on'
               });
               clearSearch();
               applyHeadings();
@@ -338,6 +339,9 @@
               break;
             case 'setReadOnly':
               editor.updateOptions({ readOnly: !!message.value });
+              break;
+            case 'lineNumbers':
+              editor.updateOptions({ lineNumbers: message.value ? 'on' : 'off' });
               break;
             case 'search':
               doSearch(message.term || '', message.start || 0);

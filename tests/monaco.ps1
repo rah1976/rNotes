@@ -30,6 +30,7 @@ public class MN {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cw, int ch, uint flags);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
@@ -150,6 +151,39 @@ function Shot($h, $path, $screen) {
   $bmp.Dispose()
 }
 
+# The client area without the window frame, so screenshot pixels and the click
+# coordinates in this harness are the same space.
+function ShotClient($h, $path) {
+  $r = New-Object MN+RECT
+  [MN]::GetClientRect($h, [ref]$r) | Out-Null
+  $p = New-Object MN+POINT
+  [MN]::ClientToScreen($h, [ref]$p) | Out-Null
+  $w = $r.Right - $r.Left; $ht = $r.Bottom - $r.Top
+  $bmp = New-Object System.Drawing.Bitmap($w, $ht)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($p.X, $p.Y, 0, 0, (New-Object System.Drawing.Size($w, $ht)))
+  $g.Dispose()
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+}
+
+# Monaco's line-number gutter pushes the text right; with the gutter hidden the
+# first glyph starts at the page edge. The leftmost inked column is therefore a
+# clean on-screen proof of which state the editor is in.
+function LeftmostInk($path) {
+  $bmp = [System.Drawing.Bitmap]::FromFile($path)
+  $found = -1
+  for ($x = 196; $x -lt 360; $x++) {
+    for ($y = 52; $y -lt 640; $y++) {
+      $c = $bmp.GetPixel($x, $y)
+      if ($c.R -gt 70 -and $c.G -gt 70 -and $c.B -gt 70) { $found = $x; break }
+    }
+    if ($found -ge 0) { break }
+  }
+  $bmp.Dispose()
+  return $found
+}
+
 function Start-App($dir) {
   $p = Start-Process -FilePath (Join-Path $dir "rNotes.exe") -PassThru
   $d = (Get-Date).AddSeconds(20)
@@ -257,6 +291,48 @@ Assert ($status -match "1 note") ("Ctrl+F from Monaco filters the note list ('" 
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Milliseconds 500
 
+# ---------------------------------------------------------------- line numbers
+# Monaco is the only surface with a line-number gutter; the settings window can
+# hide it. The gutter pushes the text right, so the leftmost inked column in the
+# shots tells the two states apart.
+[MN]::Activate($h)
+[MN]::Click($h, 142, 20)
+Start-Sleep -Milliseconds 800
+$settings = [MN]::FindWindow($p.Id, "rNotes settings")
+Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window for line numbers"
+if ($settings -ne [IntPtr]::Zero) {
+  Shot $settings (Join-Path $WorkDir "shots/05-settings-line-numbers.png") $false
+  [MN]::Activate($settings)
+  [MN]::Click($settings, 360, 63)
+  Start-Sleep -Milliseconds 1200
+  $cfg = Cfg $cfgPath
+  Assert ($cfg["linenumbers"] -eq "0") ("picking Off for Monaco line numbers records linenumbers=0 (" + $cfg["linenumbers"] + ")")
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Start-Sleep -Milliseconds 700
+  [MN]::Activate($h)
+  Start-Sleep -Milliseconds 500
+  ShotClient $h (Join-Path $WorkDir "shots/06-line-numbers-off.png")
+  $offLeft = LeftmostInk (Join-Path $WorkDir "shots/06-line-numbers-off.png")
+
+  [MN]::Click($h, 142, 20)
+  Start-Sleep -Milliseconds 700
+  $settings = [MN]::FindWindow($p.Id, "rNotes settings")
+  Assert ($settings -ne [IntPtr]::Zero) "the gear reopens the settings window"
+  [MN]::Activate($settings)
+  [MN]::Click($settings, 360, 41)
+  Start-Sleep -Milliseconds 1200
+  $cfg = Cfg $cfgPath
+  Assert ($cfg["linenumbers"] -eq "1") ("picking On records linenumbers=1 (" + $cfg["linenumbers"] + ")")
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Start-Sleep -Milliseconds 700
+  [MN]::Activate($h)
+  Start-Sleep -Milliseconds 500
+  ShotClient $h (Join-Path $WorkDir "shots/07-line-numbers-on.png")
+  $onLeft = LeftmostInk (Join-Path $WorkDir "shots/07-line-numbers-on.png")
+  Assert (($offLeft -gt 0) -and ($onLeft -gt 0)) ("both states show the editor text (" + $offLeft + "/" + $onLeft + ")")
+  Assert ($onLeft -gt ($offLeft + 5)) ("showing line numbers keeps the text clear of the gutter (" + $offLeft + " -> " + $onLeft + ")")
+}
+
 # ---------------------------------------------------------------- settings switch
 [MN]::Activate($h)
 [MN]::Click($h, 142, 20)
@@ -301,12 +377,36 @@ Shot $h (Join-Path $WorkDir "shots/04-monaco-again.png") $true
 $textAfterSwitches = Get-Content -LiteralPath $alphaPath -Raw
 Assert ($textAfterSwitches.Contains("typed-in-monaco") -and $textAfterSwitches.Contains("more-autosave")) "the note text survives the editor switches"
 
+# Hide the numbers once more and restart: the choice travels in the init message
+# to the page, not just in the live update.
+[MN]::Activate($h)
+[MN]::Click($h, 142, 20)
+Start-Sleep -Milliseconds 800
+$settings = [MN]::FindWindow($p.Id, "rNotes settings")
+Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window before the restart"
+if ($settings -ne [IntPtr]::Zero) {
+  [MN]::Activate($settings)
+  [MN]::Click($settings, 360, 63)
+  Start-Sleep -Milliseconds 1000
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Start-Sleep -Milliseconds 500
+}
+$cfg = Cfg $cfgPath
+Assert ($cfg["linenumbers"] -eq "0") ("hiding the numbers before the restart records linenumbers=0 (" + $cfg["linenumbers"] + ")")
+
 Stop-App $p
 $p = Start-App $WorkDir
 Start-Sleep -Milliseconds 3500
 $h = $p.MainWindowHandle
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the Monaco note reopens after a restart"
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "Monaco starts again after a restart"
+[MN]::Activate($h)
+Start-Sleep -Milliseconds 600
+ShotClient $h (Join-Path $WorkDir "shots/08-numbers-off-after-restart.png")
+$restartLeft = LeftmostInk (Join-Path $WorkDir "shots/08-numbers-off-after-restart.png")
+$cfg = Cfg $cfgPath
+Assert ($cfg["linenumbers"] -eq "0") "the line-number choice survives the restart"
+Assert ($restartLeft -le ($offLeft + 3)) ("the restart starts with the line numbers still hidden (" + $restartLeft + ")")
 
 # Switching notes saves the outgoing Monaco text, and closing the window saves
 # the note the WebView had focus on.
