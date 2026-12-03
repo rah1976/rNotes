@@ -153,7 +153,7 @@ browser runtime. Copy the whole folder, not just `rNotes.exe`, if Monaco should
 be available.
 
 The build number increments on every compile (`buildnumber.txt`), so the version
-runs `0.1.z` where `z` counts builds; the assembly version, the file version and
+runs `1.1.z` where `z` counts builds; the assembly version, the file version and
 the status bar all read the same number.
 
 ## Tests

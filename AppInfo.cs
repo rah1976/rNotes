@@ -13,7 +13,7 @@ namespace rNotes
                 Version v = typeof(AppInfo).Assembly.GetName().Version;
                 if (v == null || v.Build < 0)
                 {
-                    return "0.1.0";
+                    return "1.1.0";
                 }
                 return v.Major + "." + v.Minor + "." + v.Build;
             }
