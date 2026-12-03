@@ -373,6 +373,12 @@ namespace rNotes
                 }
                 _editor.Dock = DockStyle.Fill;
                 _editor.Bounds = new Rectangle(0, 0, _editorHost.ClientSize.Width, _editorHost.ClientSize.Height);
+                // The form-wide wait cursor used while Monaco starts propagates to
+                // child controls; because the RichTextBox is detached at that moment
+                // it keeps Cursor=WaitCursor when it comes back. Restore its own
+                // cursor explicitly.
+                _editor.UseWaitCursor = false;
+                _editor.Cursor = Cursors.IBeam;
                 _editor.Visible = true;
                 _editor.BringToFront();
                 return;
@@ -607,7 +613,6 @@ namespace rNotes
                 _editor.Select(start, length);
                 _editor.ReformatNow();
                 _editor.ClearUndo();
-                _editor.Focus();
             }
 
             _editorHost.PerformLayout();

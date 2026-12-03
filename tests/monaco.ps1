@@ -37,9 +37,14 @@ public class MN {
   [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr LoadCursor(IntPtr inst, IntPtr name);
+  [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO {
+    public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos;
+  }
   public static void Activate(IntPtr h) {
     IntPtr fg = GetForegroundWindow();
     uint pid; uint ft = GetWindowThreadProcessId(fg, out pid);
@@ -80,6 +85,20 @@ public class MN {
       return true;
     }, IntPtr.Zero);
     return count;
+  }
+  public static string CursorAt(IntPtr h, int x, int y) {
+    POINT p = new POINT(); p.X = x; p.Y = y;
+    ClientToScreen(h, ref p);
+    SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(450);
+    var info = new CURSORINFO();
+    info.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+    GetCursorInfo(ref info);
+    if (info.hCursor == LoadCursor(IntPtr.Zero, (IntPtr)32513)) return "IBEAM";
+    if (info.hCursor == LoadCursor(IntPtr.Zero, (IntPtr)32514)) return "WAIT";
+    if (info.hCursor == LoadCursor(IntPtr.Zero, (IntPtr)32650)) return "APPSTARTING";
+    if (info.hCursor == LoadCursor(IntPtr.Zero, (IntPtr)32512)) return "ARROW";
+    return "other";
   }
 }
 "@
@@ -251,8 +270,19 @@ if ($settings -ne [IntPtr]::Zero) {
   $cfg = Cfg $cfgPath
   Assert ($cfg["editor"] -eq "builtin") ("picking Built-in editor writes editor=builtin (" + $cfg["editor"] + ")")
   Assert ([MN]::VisibleChromeChildren($h) -eq 0) "the WebView2 window is hidden after switching to the built-in editor"
+  [MN]::Activate($settings)
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Start-Sleep -Milliseconds 700
+  Assert ([MN]::FindWindow($p.Id, "rNotes settings") -eq [IntPtr]::Zero) "Escape hides the settings window after the editor switch"
+  [MN]::Activate($h)
+  $cursor = [MN]::CursorAt($h, 500, 300)
+  Assert ($cursor -eq "IBEAM") ("the cursor over the built-in editor is an I-beam, not a wait spinner (" + $cursor + ")")
   Shot $h (Join-Path $WorkDir "shots/03-builtin.png") $true
 
+  [MN]::Click($h, 142, 20)
+  Start-Sleep -Milliseconds 800
+  $settings = [MN]::FindWindow($p.Id, "rNotes settings")
+  Assert ($settings -ne [IntPtr]::Zero) "the gear reopens the settings window"
   [MN]::Activate($settings)
   [MN]::Click($settings, 100, 63)
   Start-Sleep -Milliseconds 3000
