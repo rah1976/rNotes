@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-restore"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # The note that was open when the app closed must come back on the next launch.
 # A settings file copied from another folder, a note that has been deleted, and a
 # path outside the notes folder must all fall back to the first note instead of
@@ -94,7 +102,7 @@ function Cfg($pairs) {
 
 # ---------------------------------------------------------------- arrange
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 $elsewhere = Join-Path $WorkDir "elsewhere"
 foreach ($dir in @($notes, $elsewhere)) {
   if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
@@ -145,7 +153,7 @@ Assert ($p.HasExited -eq $false) "the app is still running"
 Stop-App $p
 
 # ---------------------------------------------------------------- relative path
-Cfg @{ last = "notes\Alpha.md"; width = "900"; height = "650" }
+Cfg @{ last = "Alpha.md"; width = "900"; height = "650" }
 $p = Start-App
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("a relative last= path is resolved inside the notes folder ('" + $p.MainWindowTitle + "')")
 Stop-App $p

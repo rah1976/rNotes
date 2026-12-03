@@ -491,7 +491,7 @@ namespace rNotes
             {
                 _monacoFailed = true;
                 string reason = (ex is FileNotFoundException || ex is TypeLoadException)
-                    ? "the WebView2 files are missing beside the exe"
+                    ? "the WebView2 files are missing in rNotes\\dlls"
                     : ex.Message;
                 _monacoFailureMessage = "Monaco editor unavailable, using the built-in editor: " + reason;
                 if (_monacoControl != null)

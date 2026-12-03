@@ -70,7 +70,7 @@ namespace rNotes
             _editorList.AccessibleRole = AccessibleRole.List;
             _editorList.SetBounds(16, 30, 448, 54);
             _editorList.Items.Add("Built-in editor");
-            _editorList.Items.Add("Monaco (web view)");
+            _editorList.Items.Add("Monaco");
             _editorList.TabIndex = 0;
             _editorList.SelectedIndexChanged += OnEditorSelected;
 

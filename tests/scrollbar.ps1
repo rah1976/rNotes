@@ -4,6 +4,14 @@ param(
   [int]$Notes = 40
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # The note list draws a scrollbar once the notes outgrow the panel. It must be
 # dark like the rest of the window, not the stock light system scrollbar.
 
@@ -75,7 +83,7 @@ function Assert($cond, $msg) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notesDir = Join-Path $WorkDir "notes"
+$notesDir = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
 foreach ($line in 1..$Notes) {

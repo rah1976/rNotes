@@ -4,6 +4,14 @@ param(
   [int]$Notes = 15
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # Hovering the note list used to repaint every row (and erase the whole control)
 # on each row boundary, which showed up as a flicker. The list now repaints only
 # the two rows that changed colour, so this harness checks the result of a full
@@ -98,7 +106,7 @@ function Assert($cond, $msg) {
 
 # ---------------------------------------------------------------- arrange
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notesDir = Join-Path $WorkDir "notes"
+$notesDir = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
 foreach ($line in 1..$Notes) {

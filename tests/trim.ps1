@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-trim"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # On startup every note is read and whitespace at the very start of the file is
 # trimmed, so a note that was saved with blank lines or indentation before its
 # first line still names itself. The body must stay untouched, and a file that
@@ -55,7 +63,7 @@ function Assert($cond, $msg) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 if (Test-Path (Join-Path $WorkDir "rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rnotes.cfg") -Force }

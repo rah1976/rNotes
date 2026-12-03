@@ -185,7 +185,7 @@ function Prepare-Folder($dir, $copyRuntime) {
     Get-ChildItem -Path $exeDir | ForEach-Object {
       Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
     }
-    foreach ($junk in @("notes", "exports", "editor", "webview2", "rnotes.cfg", "monaco-preview.png")) {
+    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\editor", "rNotes\webview2", "rnotes.cfg", "monaco-preview.png")) {
       $p = Join-Path $dir $junk
       if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
@@ -196,7 +196,7 @@ function Prepare-Folder($dir, $copyRuntime) {
 
 # ---------------------------------------------------------------- main run
 Prepare-Folder $WorkDir $true
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 New-Item -ItemType Directory -Path $notes | Out-Null
 $cfgPath = Join-Path $WorkDir "rnotes.cfg"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -330,8 +330,8 @@ Assert ((Get-Content -LiteralPath $betaPath -Raw).Contains("close-save")) "closi
 # ---------------------------------------------------------------- no WebView2 files
 $missingDir = Join-Path $WorkDir "missing"
 Prepare-Folder $missingDir $false
-New-Item -ItemType Directory -Path (Join-Path $missingDir "notes") | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $missingDir "notes/Alpha.md"),
+New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes/notes/Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 [System.IO.File]::WriteAllText((Join-Path $missingDir "rnotes.cfg"),
   "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)

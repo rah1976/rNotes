@@ -20,7 +20,7 @@ namespace rNotes
 
         public static string Folder
         {
-            get { return Path.Combine(AppPaths.Root, "editor"); }
+            get { return AppPaths.EditorFolder; }
         }
 
         public static bool EnsureExtracted(out string error)

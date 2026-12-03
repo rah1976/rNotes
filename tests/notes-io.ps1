@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-notes-io"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # Note storage must survive a hostile file system: a note that cannot be opened
 # must not hand the editor to another file, the notes folder must come back when
 # its contents are moved away under a running app, and a save must never leave a
@@ -93,7 +101,7 @@ function Start-App($dir) {
 
 # ---------------------------------------------------------------- arrange
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notesDir = Join-Path $WorkDir "notes"
+$notesDir = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
 Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "Note 01`r`n`r`nORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8
@@ -179,7 +187,7 @@ Start-Sleep -Milliseconds 700
 Start-Sleep -Milliseconds 900
 Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 0) "the list can be emptied before the folder is broken"
 
-$held = Join-Path $WorkDir "notes-held"
+$held = $notesDir + "-held"
 if (Test-Path $held) { Remove-Item $held -Recurse -Force }
 Rename-Item -LiteralPath $notesDir -NewName "notes-held"
 Set-Content -LiteralPath $notesDir -Value "not a folder" -Encoding ASCII

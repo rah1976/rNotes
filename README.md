@@ -2,8 +2,9 @@
 
 A small, portable Markdown note taker for Windows (.NET Framework 4.8.1, WinForms).
 
-Notes are plain `.md` files in a `notes` folder next to `rNotes.exe`, each named after
-its own first line. The window is a dark two-pane layout: the note list and toolbar on
+Notes are plain `.md` files in `rNotes\notes` beside `rNotes.exe`, each named after
+its own first line. Everything the app writes lives in that one `rNotes` folder.
+The window is a dark two-pane layout: the note list and toolbar on
 the left, the editor on the right.
 
 ## Features
@@ -32,7 +33,7 @@ the left, the editor on the right.
   button that opens the welcome guide (recreating it if it was deleted), and a gear
   button that opens the settings window.
 - **Editor toolbar**: two export icons above the editor write the open note as a
-  standalone HTML page or a PDF into the `exports` folder beside the exe. A small
+  standalone HTML page or a PDF into `rNotes\exports` beside the exe. A small
   dialog centred on the main window asks whether the export should use light or
   dark colours, and the chosen scheme is written into the file. When a file of that
   name is already in the folder, a second dialog asks whether to overwrite it or
@@ -55,14 +56,14 @@ the left, the editor on the right.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
 - **Settings window** behind the gear: choose the editor surface — the built-in
-  editor or Monaco in a WebView2 pane — then pick an installed font family and
+  editor or Monaco — then pick an installed font family and
   size from dark lists. The editor choice and font apply immediately and are
   remembered between runs. Monaco keeps the same dark palette and word wrap,
   adds line numbers and a minimap-free markdown view, and answers `Ctrl+S`,
   `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and `Ctrl`+wheel like the built-in
   editor. Switching surfaces keeps the open note and its unsaved text.
 - **Monaco is bundled**: the editor ships inside the exe and is unpacked to
-  `editor\` beside the exe on first use, so it needs no network or installer.
+  `rNotes\editor\` on first use, so it needs no network or installer.
   It runs in the Microsoft Edge WebView2 Runtime. The built-in editor works on
   its own; if the WebView2 files or runtime are missing, the app says so in the
   status bar and falls back to the built-in editor (and records that choice).
@@ -81,29 +82,33 @@ the left, the editor on the right.
 
 ## Portable by design
 
-Everything lives beside the executable:
+Everything lives beside the executable, and everything the app writes lives in
+the one `rNotes` folder beside it:
 
 ```
 rNotes.exe
 rNotes.exe.config
-rnotes.cfg          settings (created on first run)
-notes\              your notes as .md files
-exports\            HTML and PDF exports (created on the first export)
-Microsoft.Web.WebView2.Core.dll
-Microsoft.Web.WebView2.WinForms.dll
-WebView2Loader.dll
-runtimes\           the WebView2 loader for this platform
-editor\             Monaco, unpacked on the first Monaco use
-webview2\           the WebView2 browser profile, created on first use
+rnotes.cfg              settings (created on first run)
+rNotes\                 everything the app writes
+  notes\                your notes as .md files
+  exports\              HTML and PDF exports (created on the first export)
+  dlls\                 WebView2 assemblies and its native loader
+  editor\               Monaco, unpacked on the first Monaco use
+  webview2\             the WebView2 browser profile, created on first use
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
 `rnotes.cfg` only resets window size, font and editor preferences; deleting
-`editor\` and `webview2\` only costs a re-unpack and a fresh browser profile on
-the next Monaco start. The built-in editor needs only `rNotes.exe`; the Monaco
-option needs the WebView2 files listed above and the Edge WebView2 Runtime. If
-the runtime is missing, install the Evergreen WebView2 Runtime from Microsoft
-(it is present on Windows 11 by default), or keep using the built-in editor.
+`rNotes\editor\` and `rNotes\webview2\` only costs a re-unpack and a fresh
+browser profile on the next Monaco start. The built-in editor needs only
+`rNotes.exe`; the Monaco option also needs `rNotes\dlls\` and the Edge WebView2
+Runtime. If the runtime is missing, install the Evergreen WebView2 Runtime from
+Microsoft (it is present on Windows 11 by default), or keep using the built-in
+editor.
+
+A folder from an older build (`notes\`, `exports\`, `editor\`, `webview2\` and
+the WebView2 DLLs beside the exe) is moved into `rNotes\` on the first start, so
+upgrading keeps the notes and the last-open note.
 
 If the `notes` folder
 is removed while the app is running it is recreated on the next note; saves go
@@ -139,9 +144,10 @@ dotnet build rNotes.sln -c Release
 ```
 
 The build restores `Microsoft.Web.WebView2` and embeds the Monaco zip in the
-exe; the executable and its WebView2 DLLs land in `bin\Release\net481\`. The
-build is x64 so the WebView2 loader matches the 64-bit browser runtime. Copy
-the whole folder, not just `rNotes.exe`, if Monaco should be available.
+exe; the executable lands in `bin\Release\net481\` with the WebView2 DLLs in
+`rNotes\dlls\`. The build is x64 so the WebView2 loader matches the 64-bit
+browser runtime. Copy the whole folder, not just `rNotes.exe`, if Monaco should
+be available.
 
 The build number increments on every compile (`buildnumber.txt`), so the version
 runs `0.1.z` where `z` counts builds; the assembly version, the file version and

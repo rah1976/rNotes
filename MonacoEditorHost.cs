@@ -60,7 +60,7 @@ namespace rNotes
             {
                 _web.CreationProperties = new CoreWebView2CreationProperties
                 {
-                    UserDataFolder = Path.Combine(AppPaths.Root, "webview2")
+                    UserDataFolder = AppPaths.WebView2Folder
                 };
             }
             catch (Exception)

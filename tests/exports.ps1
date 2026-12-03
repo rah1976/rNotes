@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-exports"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # The two editor toolbar icons write the open note to the exports folder beside
 # the exe: a standalone HTML page and a PDF. The notes folder must be untouched.
 
@@ -101,8 +109,8 @@ function Start-App {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
-$exports = Join-Path $WorkDir "exports"
+$notes = Join-Path $WorkDir "rNotes\notes"
+$exports = Join-Path $WorkDir "rNotes\exports"
 foreach ($dir in @($notes, $exports)) {
   if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 }

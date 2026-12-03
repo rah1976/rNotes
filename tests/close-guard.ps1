@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-close"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # Closing with a note that cannot be saved must ask first, with No as the default,
 # and declining must leave the window and its text alone.
 
@@ -61,7 +69,7 @@ function Assert($cond, $msg) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 $note = Join-Path $notes "Note.md"

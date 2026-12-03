@@ -2,6 +2,14 @@ param(
   [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
   [string]$WorkDir = "%TEMP%/rnotes-welcome"
 )
+
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
 # The welcome guide must exist on first run, showcase every markdown feature, be
 # deletable, and come back from the book button. The status bar must show a word count.
 
@@ -83,7 +91,7 @@ function StatusText($h) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 $cfg = Join-Path $WorkDir "rnotes.cfg"

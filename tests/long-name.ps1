@@ -3,6 +3,14 @@ param(
   [string]$WorkDir = "%TEMP%/rnotes-long"
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 # A note title longer than Windows likes must still produce a usable file name:
 # the file name (including ".md" and any " 2" suffix) is capped at 250 characters,
 # both when the startup scan renames a note and when autosave follows its first line.
@@ -59,7 +67,7 @@ function Start-App {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "notes"
+$notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 $cfgPath = Join-Path $WorkDir "rnotes.cfg"

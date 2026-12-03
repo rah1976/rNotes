@@ -4,6 +4,14 @@ param(
   [switch]$Keep
 )
 
+# A working folder reused from an older build can still hold the old beside-the-exe
+# notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
+# before arranging, so a migration never merges a previous run into this one.
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+  $stale = Join-Path $WorkDir $junk
+  if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
+}
+
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
@@ -96,7 +104,7 @@ function Stop-App($p) {
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
-$notesDir = Join-Path $WorkDir "notes"
+$notesDir = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 if (Test-Path (Join-Path $WorkDir "rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rnotes.cfg") -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force

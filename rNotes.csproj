@@ -54,4 +54,23 @@
     <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
   </Target>
 
+  <!-- One folder beside the exe: rNotes\ holds the notes, exports and the WebView2
+       files. Program.cs resolves the assemblies from rNotes\dlls and points the
+       WebView2 loader there, so nothing else may be copied beside the exe. -->
+  <Target Name="ArrangePortableLayout" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_DllFolder>$(TargetDir)rNotes\dlls</_DllFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <_WebView2Output Include="$(TargetDir)Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(TargetDir)Microsoft.Web.WebView2.Core.dll')" />
+      <_WebView2Output Include="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" Condition="Exists('$(TargetDir)Microsoft.Web.WebView2.WinForms.dll')" />
+      <_WebView2Output Include="$(TargetDir)WebView2Loader.dll" Condition="Exists('$(TargetDir)WebView2Loader.dll')" />
+    </ItemGroup>
+    <MakeDir Directories="$(_DllFolder)" />
+    <Copy SourceFiles="@(_WebView2Output)" DestinationFolder="$(_DllFolder)" OverwriteReadOnlyFiles="true" Condition="'@(_WebView2Output)' != ''" />
+    <Delete Files="@(_WebView2Output)" />
+    <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Wpf.dll" />
+    <RemoveDir Directories="$(TargetDir)runtimes" />
+  </Target>
+
 </Project>
