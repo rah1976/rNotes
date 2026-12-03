@@ -34,7 +34,10 @@ the left, the editor on the right.
 - **Editor toolbar**: two export icons above the editor write the open note as a
   standalone HTML page or a PDF into the `exports` folder beside the exe. A small
   dialog centred on the main window asks whether the export should use light or
-  dark colours, and the chosen scheme is written into the file. The HTML export
+  dark colours, and the chosen scheme is written into the file. When a file of that
+  name is already in the folder, a second dialog asks whether to overwrite it or
+  keep both, in which case the new export takes the first free numbered name
+  (`Name 2.html`, `Name 3.html`, ...). The HTML export
   keeps headings, lists, quotes, code blocks, links and inline formatting; the PDF
   export lays the same structure out on Letter pages with built-in fonts. The PDF
   uses WinAnsi text, so characters outside that range become `?`; the HTML export
@@ -178,7 +181,10 @@ scan and an autosave both produce a 250-character file name without truncating t
 note text. `exports.ps1` clicks both editor export icons, checks that the theme
 dialog is centred, chooses light for HTML and dark for PDF, and checks the HTML
 structure, the PDF header, page objects, fonts, dark background and xref, plus that
-the note file is untouched. `find.ps1` drives both search boxes: the sidebar filter
+the note file is untouched. It also exports each format twice: Overwrite replaces
+the file and leaves no copy, Keep both writes `Alpha 2.html` and `Alpha 2.pdf`
+without touching the first files, a third HTML export skips to `Alpha 3.html`,
+and Escape cancels before the theme dialog. `find.ps1` drives both search boxes: the sidebar filter
 and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
 no-match message and Escape. All fifteen run against a copy of the exe in
 `%TEMP%\...` so your own notes are never touched.

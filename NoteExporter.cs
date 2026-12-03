@@ -44,23 +44,55 @@ namespace rNotes
             "blockquote{border-left:4px solid #3a3939;margin-left:0;padding-left:12px;color:#a0a0a0;}" +
             "a{color:#67a3e8;}ul,ol{padding-left:24px;}";
 
-        public static string ExportHtml(string title, string markdown, bool dark)
-        {
-            string path = ExportPath(title, ".html");
-            File.WriteAllText(path, BuildHtml(title, markdown, dark), new UTF8Encoding(false));
-            return path;
-        }
-
-        public static string ExportPdf(string title, string markdown, bool dark)
-        {
-            string path = ExportPath(title, ".pdf");
-            File.WriteAllBytes(path, BuildPdf(markdown, dark));
-            return path;
-        }
-
-        private static string ExportPath(string title, string extension)
+        /// <summary>
+        /// The path an export of this title would take, created without writing
+        /// anything so the caller can ask about an existing file first.
+        /// </summary>
+        public static string SuggestPath(string title, string extension)
         {
             Directory.CreateDirectory(AppPaths.ExportsFolder);
+            return Path.Combine(AppPaths.ExportsFolder, BaseName(title, extension) + extension);
+        }
+
+        /// <summary>
+        /// The first free numbered path for an existing export: "Name 2.html",
+        /// "Name 3.html", ... The title is trimmed so the suffix keeps the whole
+        /// file name inside the same 250-character limit the notes use.
+        /// </summary>
+        public static string FreePath(string path)
+        {
+            string folder = Path.GetDirectoryName(path);
+            string extension = Path.GetExtension(path);
+            string name = Path.GetFileNameWithoutExtension(path);
+
+            for (int n = 2; n < 1000; n++)
+            {
+                string candidate = Path.Combine(folder, WithSuffix(name, " " + n, extension) + extension);
+                if (!File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+            return Path.Combine(folder,
+                WithSuffix(name, " " + Guid.NewGuid().ToString("N").Substring(0, 8), extension) + extension);
+        }
+
+        public static string ExportHtml(string path, string title, string markdown, bool dark, bool overwrite)
+        {
+            Directory.CreateDirectory(AppPaths.ExportsFolder);
+            Write(path, new UTF8Encoding(false).GetBytes(BuildHtml(title, markdown, dark)), overwrite);
+            return path;
+        }
+
+        public static string ExportPdf(string path, string markdown, bool dark, bool overwrite)
+        {
+            Directory.CreateDirectory(AppPaths.ExportsFolder);
+            Write(path, BuildPdf(markdown, dark), overwrite);
+            return path;
+        }
+
+        private static string BaseName(string title, string extension)
+        {
             string name = NoteStore.Sanitize(title);
             if (name.Length == 0)
             {
@@ -75,7 +107,40 @@ namespace rNotes
             {
                 name = "Note";
             }
-            return Path.Combine(AppPaths.ExportsFolder, name + extension);
+            return name;
+        }
+
+        private static string WithSuffix(string name, string suffix, string extension)
+        {
+            int max = NoteStore.MaxFileNameLength - extension.Length - suffix.Length;
+            if (max < 1)
+            {
+                max = 1;
+            }
+            string trimmed = name.Length > max ? name.Substring(0, max).TrimEnd(' ', '.') : name;
+            if (trimmed.Length == 0)
+            {
+                trimmed = "Note";
+            }
+            return trimmed + suffix;
+        }
+
+        /// <summary>
+        /// Writes an export. Keeping both uses FileMode.CreateNew so a file that
+        /// appeared after the numbered name was offered is never clobbered;
+        /// overwriting uses the ordinary write.
+        /// </summary>
+        private static void Write(string path, byte[] bytes, bool overwrite)
+        {
+            if (overwrite)
+            {
+                File.WriteAllBytes(path, bytes);
+                return;
+            }
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+            }
         }
 
         // ------------------------------------------------------------- HTML

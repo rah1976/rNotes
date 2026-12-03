@@ -77,6 +77,20 @@ function StatusText($h) {
   if ($bar) { return $bar.Current.Name } else { return "" }
 }
 
+function WindowText($h) {
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+  $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  $names = @()
+  foreach ($e in $all) { if ($e.Current.Name) { $names += $e.Current.Name } }
+  return ($names -join "`n")
+}
+
+function WindowCentre($h) {
+  $r = New-Object EX+RECT
+  [EX]::GetWindowRect($h, [ref]$r) | Out-Null
+  return @((($r.Left + $r.Right) / 2), (($r.Top + $r.Bottom) / 2))
+}
+
 function Start-App {
   $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
   $d = (Get-Date).AddSeconds(20)
@@ -145,16 +159,32 @@ if (Test-Path $htmlPath) {
   Assert ($html -match "<meta charset=`"utf-8`">") "HTML declares UTF-8"
 }
 
-# Re-export the HTML with the dark theme and check its stylesheet.
+# Re-exporting the HTML must ask before replacing the file. Choose Overwrite,
+# then the dark theme, and check that only the original file changed.
 [EX]::Click($h, 215, 20)
+Start-Sleep -Milliseconds 700
+$conflict = [EX]::Find($p.Id, "Export already exists")
+Assert ($conflict -ne [IntPtr]::Zero) "a second HTML export asks before overwriting"
+if ($conflict -ne [IntPtr]::Zero) {
+  $mc = WindowCentre $h
+  $dc = WindowCentre $conflict
+  Assert (([Math]::Abs($mc[0] - $dc[0]) -le 2) -and ([Math]::Abs($mc[1] - $dc[1]) -le 2)) ("the conflict dialog is centred on the main window (" + $mc[0] + "," + $mc[1] + " vs " + $dc[0] + "," + $dc[1] + ")")
+  $text = WindowText $conflict
+  Assert ($text -match "Alpha\.html") "the conflict dialog names the existing file"
+  Assert ($text -match "Alpha 2\.html") "the conflict dialog offers the numbered name"
+  [EX]::Activate($conflict)
+  [System.Windows.Forms.SendKeys]::SendWait("o")
+}
 Start-Sleep -Milliseconds 600
 $dialog = [EX]::Find($p.Id, "Export note")
-Assert ($dialog -ne [IntPtr]::Zero) "the second HTML export opens the theme dialog"
+Assert ($dialog -ne [IntPtr]::Zero) "overwriting still opens the theme dialog"
 if ($dialog -ne [IntPtr]::Zero) {
   [EX]::Activate($dialog)
   [System.Windows.Forms.SendKeys]::SendWait("d")
 }
 Start-Sleep -Milliseconds 900
+Assert (-not (Test-Path (Join-Path $exports "Alpha 2.html"))) "overwriting does not leave a numbered copy"
+Assert (@(Get-ChildItem $exports -Filter "*.html").Count -eq 1) "overwriting keeps one HTML export"
 if (Test-Path $htmlPath) {
   $htmlDark = [System.IO.File]::ReadAllText($htmlPath)
   Assert ($htmlDark -match "background:#201f1f") "the dark HTML export uses the dark background"
@@ -201,6 +231,82 @@ if (Test-Path $pdfPath) {
     }
   }
 }
+
+# Keeping both: a second PDF export offers Alpha 2.pdf and must leave the
+# first PDF exactly as it was.
+$pdfBefore = [System.IO.File]::ReadAllBytes($pdfPath)
+[EX]::Click($h, 245, 20)
+Start-Sleep -Milliseconds 700
+$conflict = [EX]::Find($p.Id, "Export already exists")
+Assert ($conflict -ne [IntPtr]::Zero) "a second PDF export asks before overwriting"
+if ($conflict -ne [IntPtr]::Zero) {
+  $text = WindowText $conflict
+  Assert ($text -match "Alpha\.pdf") "the PDF conflict dialog names the existing file"
+  Assert ($text -match "Alpha 2\.pdf") "the PDF conflict dialog offers Alpha 2.pdf"
+  [EX]::Activate($conflict)
+  [System.Windows.Forms.SendKeys]::SendWait("k")
+}
+Start-Sleep -Milliseconds 600
+$dialog = [EX]::Find($p.Id, "Export note")
+Assert ($dialog -ne [IntPtr]::Zero) "keeping both still opens the theme dialog"
+if ($dialog -ne [IntPtr]::Zero) {
+  [EX]::Activate($dialog)
+  [System.Windows.Forms.SendKeys]::SendWait("l")
+}
+Start-Sleep -Milliseconds 1000
+$pdf2Path = Join-Path $exports "Alpha 2.pdf"
+Assert (Test-Path $pdf2Path) "keeping both writes exports\\Alpha 2.pdf"
+if (Test-Path $pdf2Path) {
+  $pdf2 = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($pdf2Path))
+  Assert ($pdf2.StartsWith("%PDF-1.4")) "the numbered PDF is a PDF"
+  Assert (-not ($pdf2 -match "0.125 0.122 0.122 rg")) "the numbered PDF uses the light theme"
+}
+Assert ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($pdfPath)) -eq [Convert]::ToBase64String($pdfBefore)) "keeping both leaves the first PDF unchanged"
+
+# Keeping both for HTML: the next free number after Alpha.html is Alpha 2.html.
+$htmlBefore = [System.IO.File]::ReadAllText($htmlPath)
+[EX]::Click($h, 215, 20)
+Start-Sleep -Milliseconds 700
+$conflict = [EX]::Find($p.Id, "Export already exists")
+Assert ($conflict -ne [IntPtr]::Zero) "a third HTML export asks again"
+if ($conflict -ne [IntPtr]::Zero) {
+  $text = WindowText $conflict
+  Assert ($text -match "Alpha 2\.html") "the conflict dialog offers Alpha 2.html"
+  [EX]::Activate($conflict)
+  [System.Windows.Forms.SendKeys]::SendWait("k")
+}
+Start-Sleep -Milliseconds 600
+$dialog = [EX]::Find($p.Id, "Export note")
+Assert ($dialog -ne [IntPtr]::Zero) "the third HTML export opens the theme dialog"
+if ($dialog -ne [IntPtr]::Zero) {
+  [EX]::Activate($dialog)
+  [System.Windows.Forms.SendKeys]::SendWait("l")
+}
+Start-Sleep -Milliseconds 900
+$html2Path = Join-Path $exports "Alpha 2.html"
+Assert (Test-Path $html2Path) "keeping both writes exports\\Alpha 2.html"
+if (Test-Path $html2Path) {
+  $html2 = [System.IO.File]::ReadAllText($html2Path)
+  Assert ($html2 -match "background:#fff") "the numbered HTML export uses the light background"
+}
+Assert ([System.IO.File]::ReadAllText($htmlPath) -eq $htmlBefore) "the numbered HTML export leaves the first HTML alone"
+
+# With Alpha.html and Alpha 2.html taken, the next prompt must skip to Alpha 3.html.
+$htmlCount = @(Get-ChildItem $exports -Filter "*.html").Count
+[EX]::Click($h, 215, 20)
+Start-Sleep -Milliseconds 700
+$conflict = [EX]::Find($p.Id, "Export already exists")
+Assert ($conflict -ne [IntPtr]::Zero) "a taken numbered name makes the next export ask"
+if ($conflict -ne [IntPtr]::Zero) {
+  $text = WindowText $conflict
+  Assert ($text -match "Alpha 3\.html") "the conflict dialog skips taken names and offers Alpha 3.html"
+  [EX]::Activate($conflict)
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+}
+Start-Sleep -Milliseconds 700
+Assert (@(Get-ChildItem $exports -Filter "*.html").Count -eq $htmlCount) "Escape cancels without writing an export"
+Assert ([EX]::Find($p.Id, "Export note") -eq [IntPtr]::Zero) "Escape closes before the theme dialog"
+Assert ([EX]::Find($p.Id, "Export already exists") -eq [IntPtr]::Zero) "Escape closes the conflict dialog"
 
 # The source note must not be changed by exporting.
 $noteText = [System.IO.File]::ReadAllText((Join-Path $notes "Alpha.md"))

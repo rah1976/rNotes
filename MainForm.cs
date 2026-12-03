@@ -1379,6 +1379,41 @@ namespace rNotes
                 return;
             }
 
+            string title = NoteStore.Title(_currentPath);
+            string extension = html ? ".html" : ".pdf";
+            string path;
+            bool overwrite = true;
+
+            try
+            {
+                path = NoteExporter.SuggestPath(title, extension);
+            }
+            catch (Exception ex)
+            {
+                SetMessage("Could not export note: " + ex.Message);
+                return;
+            }
+
+            if (File.Exists(path))
+            {
+                string alternative = NoteExporter.FreePath(path);
+                using (var conflict = new ExportConflictForm(Path.GetFileName(path), Path.GetFileName(alternative)))
+                {
+                    CenterOnMain(conflict);
+                    conflict.ShowDialog(this);
+                    if (conflict.Choice == ExportOverwriteChoice.Cancel)
+                    {
+                        SetMessage("Export cancelled");
+                        return;
+                    }
+                    if (conflict.Choice == ExportOverwriteChoice.KeepBoth)
+                    {
+                        path = alternative;
+                        overwrite = false;
+                    }
+                }
+            }
+
             using (var dialog = new ExportThemeForm())
             {
                 CenterOnMain(dialog);
@@ -1390,10 +1425,10 @@ namespace rNotes
                 bool dark = dialog.Dark;
                 try
                 {
-                    string path = html
-                        ? NoteExporter.ExportHtml(NoteStore.Title(_currentPath), _editor.Text, dark)
-                        : NoteExporter.ExportPdf(NoteStore.Title(_currentPath), _editor.Text, dark);
-                    SetMessage("Exported " + Path.GetFileName(path) + " to the exports folder (" +
+                    string written = html
+                        ? NoteExporter.ExportHtml(path, title, _editor.Text, dark, overwrite)
+                        : NoteExporter.ExportPdf(path, _editor.Text, dark, overwrite);
+                    SetMessage("Exported " + Path.GetFileName(written) + " to the exports folder (" +
                         (dark ? "dark" : "light") + ")");
                 }
                 catch (Exception ex)
