@@ -117,9 +117,11 @@ Assert (Test-Path $cfgPath) "settings file is created next to the exe"
 ClickClient $h 22 20
 Start-Sleep -Milliseconds 700
 $proc.Refresh()
-$untitled = Join-Path $notesDir "Untitled.md"
-Assert (Test-Path $untitled) "new-note button creates notes\Untitled.md"
-Assert ($proc.MainWindowTitle -eq "rNotes - Untitled") "new note is open: '$($proc.MainWindowTitle)'"
+$created = @(Get-ChildItem $notesDir -Filter "New Note - *.md" | Sort-Object Name)
+Assert ($created.Count -eq 1) ("new-note button creates one New Note - {guid}.md file (" + $created.Count + ")")
+$untitled = if ($created.Count -gt 0) { $created[0].FullName } else { "" }
+$noteTitle = if ($created.Count -gt 0) { $created[0].BaseName } else { "" }
+Assert ($proc.MainWindowTitle -eq ("rNotes - " + $noteTitle)) ("new note is open: '$($proc.MainWindowTitle)'")
 
 # ---------------------------------------------------------------- typing + autosave
 ClickClient $h 600 320
@@ -189,6 +191,7 @@ Shot $h2 "07-reopened"
 Assert ((($r2.Right - $r2.Left) -eq $newW) -and (($r2.Bottom - $r2.Top) -eq $newH)) ("window size restored: " + ($r2.Right-$r2.Left) + "x" + ($r2.Bottom-$r2.Top) + " vs stored " + $newW + "x" + $newH)
 
 # ---------------------------------------------------------------- word wrap + Ctrl+S
+$beforeNames = @(Get-ChildItem $notesDir -Filter "*.md" | ForEach-Object { $_.Name })
 Activate $h2
 [System.Windows.Forms.SendKeys]::SendWait("^n")
 Start-Sleep -Milliseconds 700
@@ -200,7 +203,7 @@ Start-Sleep -Milliseconds 200
 Start-Sleep -Milliseconds 600
 [System.Windows.Forms.SendKeys]::SendWait("^s")
 Start-Sleep -Milliseconds 600
-$wrapped = Get-ChildItem $notesDir -Filter "Untitled*.md" | Select-Object -First 1
+$wrapped = Get-ChildItem $notesDir -Filter "*.md" | Where-Object { $beforeNames -notcontains $_.Name } | Select-Object -First 1
 Assert ($wrapped -ne $null -and ((Get-Content -Raw -LiteralPath $wrapped.FullName) -match "word wrap")) "Ctrl+S writes the note immediately"
 Shot $h2 "08-wordwrap"
 

@@ -12,7 +12,8 @@ namespace rNotes
         NewNote,
         Search,
         Delete,
-        Welcome
+        Welcome,
+        Settings
     }
 
     /// <summary>A flat toolbar button that paints its own glyph.</summary>
@@ -122,6 +123,19 @@ namespace rNotes
                         g.DrawLine(pen, cx + 4f, cy - 4.5f, cx + 3.2f, cy + 6.5f);
                         g.DrawLine(pen, cx - 3.2f, cy + 6.5f, cx + 3.2f, cy + 6.5f);
                         g.DrawLine(pen, cx, cy - 1.5f, cx, cy + 4.5f);
+                        break;
+
+                    case IconKind.Settings:
+                        // a gear: inner and outer ring with eight teeth
+                        g.DrawEllipse(pen, cx - 5f, cy - 5f, 10f, 10f);
+                        g.DrawEllipse(pen, cx - 1.8f, cy - 1.8f, 3.6f, 3.6f);
+                        for (int angle = 0; angle < 360; angle += 45)
+                        {
+                            double rad = angle * Math.PI / 180.0;
+                            float dx = (float)Math.Cos(rad);
+                            float dy = (float)Math.Sin(rad);
+                            g.DrawLine(pen, cx + dx * 5f, cy + dy * 5f, cx + dx * 7f, cy + dy * 7f);
+                        }
                         break;
                 }
             }
@@ -425,11 +439,13 @@ namespace rNotes
         }
     }
 
-    /// <summary>A small dark pill button used for the font and size pickers.</summary>
+    /// <summary>A small dark pill button used by the settings window.</summary>
     internal sealed class PillButton : Control
     {
         private bool _hover;
         private bool _down;
+
+        public bool ShowGlyph { get; set; }
 
         public PillButton()
         {
@@ -438,6 +454,7 @@ namespace rNotes
             Height = 24;
             Cursor = Cursors.Hand;
             TabStop = false;
+            ShowGlyph = true;
             BackColor = Theme.Window;
             Font = new Font("Segoe UI", 8.75f);
         }
@@ -503,15 +520,83 @@ namespace rNotes
             TextRenderer.DrawText(g, Text, Font, new Rectangle(9, 0, Width - 28, Height), fg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            using (var pen = new Pen(Theme.Muted, 1.3f))
+            if (ShowGlyph)
             {
-                pen.StartCap = LineCap.Round;
-                pen.EndCap = LineCap.Round;
-                float x = Width - 15f;
-                float y = Height / 2f;
-                g.DrawLine(pen, x - 3f, y - 2f, x, y + 1.5f);
-                g.DrawLine(pen, x + 3f, y - 2f, x, y + 1.5f);
+                using (var pen = new Pen(Theme.Muted, 1.3f))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    float x = Width - 15f;
+                    float y = Height / 2f;
+                    g.DrawLine(pen, x - 3f, y - 2f, x, y + 1.5f);
+                    g.DrawLine(pen, x + 3f, y - 2f, x, y + 1.5f);
+                }
             }
+        }
+    }
+
+    /// <summary>A dark owner-drawn list for the settings window. The stock list
+    /// paints a light scrollbar and erases its background in the system colour,
+    /// so it themes itself the same way the note list does.</summary>
+    internal sealed class ChoiceListBox : ListBox
+    {
+        private const int WM_ERASEBKGND = 0x0014;
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string subApp, string subIdList);
+
+        public ChoiceListBox()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed;
+            ItemHeight = 22;
+            BorderStyle = BorderStyle.None;
+            BackColor = Theme.Field;
+            ForeColor = Theme.Text;
+            IntegralHeight = false;
+            Font = Theme.MenuFont;
+            TabStop = true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetWindowTheme(Handle, "DarkMode_Explorer", null);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_ERASEBKGND)
+            {
+                using (Graphics g = Graphics.FromHdc(m.WParam))
+                using (var brush = new SolidBrush(BackColor))
+                {
+                    g.FillRectangle(brush, ClientRectangle);
+                }
+                m.Result = (IntPtr)1;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count)
+            {
+                return;
+            }
+
+            Rectangle r = e.Bounds;
+            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            using (var brush = new SolidBrush(selected ? Theme.Accent : BackColor))
+            {
+                e.Graphics.FillRectangle(brush, r);
+            }
+
+            TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font,
+                new Rectangle(r.Left + 8, r.Top, r.Width - 12, r.Height),
+                selected ? Color.FromArgb(18, 16, 15) : Theme.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 

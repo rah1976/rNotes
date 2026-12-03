@@ -28,12 +28,9 @@ namespace rNotes
         private readonly IconButton _btnSearch;
         private readonly IconButton _btnDelete;
         private readonly IconButton _btnWelcome;
+        private readonly IconButton _btnSettings;
         private readonly ToolTip _tips;
 
-        private readonly Panel _editorPane;
-        private readonly Panel _fontBar;
-        private readonly PillButton _fontButton;
-        private readonly PillButton _sizeButton;
         private readonly Panel _editorHost;
         private readonly MarkdownEditor _editor;
         private readonly Panel _emptyPanel;
@@ -41,7 +38,7 @@ namespace rNotes
         private readonly StatusBarControl _status;
         private readonly Timer _autosave;
 
-        private FontPicker _fontPicker;
+        private SettingsForm _settingsForm;
 
         private string _currentPath;
         private bool _loading;
@@ -147,16 +144,24 @@ namespace rNotes
             _btnWelcome.Location = new Point(98, 6);
             _btnWelcome.Click += delegate { ShowWelcomeNote(); };
 
+            _btnSettings = new IconButton(IconKind.Settings);
+            _btnSettings.AccessibleName = "Settings";
+            _btnSettings.AccessibleRole = AccessibleRole.PushButton;
+            _btnSettings.Location = new Point(128, 6);
+            _btnSettings.Click += delegate { ShowSettings(); };
+
             _tips = new ToolTip();
             _tips.SetToolTip(_btnNew, "New note (Ctrl+N)");
             _tips.SetToolTip(_btnSearch, "Search notes (Ctrl+F)");
             _tips.SetToolTip(_btnDelete, "Delete note");
             _tips.SetToolTip(_btnWelcome, "Open the welcome note (asks before replacing it)");
+            _tips.SetToolTip(_btnSettings, "Settings (font and size)");
 
             _toolbar.Controls.Add(_btnNew);
             _toolbar.Controls.Add(_btnSearch);
             _toolbar.Controls.Add(_btnDelete);
             _toolbar.Controls.Add(_btnWelcome);
+            _toolbar.Controls.Add(_btnSettings);
 
             _side = new Panel();
             _side.Dock = DockStyle.Fill;
@@ -197,34 +202,6 @@ namespace rNotes
                 }
             };
 
-            _fontBar = new Panel();
-            _fontBar.Dock = DockStyle.Top;
-            _fontBar.Height = 38;
-            _fontBar.BackColor = Theme.Window;
-            _fontBar.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (var pen = new Pen(Theme.Border))
-                {
-                    e.Graphics.DrawLine(pen, 0, _fontBar.Height - 1, _fontBar.Width, _fontBar.Height - 1);
-                }
-            };
-            _fontBar.Resize += delegate { LayoutFontButtons(); };
-
-            _fontButton = new PillButton();
-            _fontButton.Click += delegate { ShowFontMenu(); };
-            _sizeButton = new PillButton();
-            _sizeButton.Click += delegate { ShowSizeMenu(); };
-            _fontButton.Text = _cfg.FontName;
-            _sizeButton.Text = _cfg.FontSize.ToString("0.#");
-            _fontBar.Controls.Add(_fontButton);
-            _fontBar.Controls.Add(_sizeButton);
-
-            _editorPane = new Panel();
-            _editorPane.Dock = DockStyle.Fill;
-            _editorPane.BackColor = Theme.Window;
-            _editorPane.Controls.Add(_editorHost);
-            _editorPane.Controls.Add(_fontBar);
-
             _split = new SplitContainer();
             _split.Dock = DockStyle.Fill;
             _split.BackColor = Theme.Border;
@@ -233,7 +210,7 @@ namespace rNotes
             _split.Panel1.BackColor = Theme.Window;
             _split.Panel2.BackColor = Theme.Window;
             _split.Panel1.Controls.Add(_side);
-            _split.Panel2.Controls.Add(_editorPane);
+            _split.Panel2.Controls.Add(_editorHost);
 
             _status = new StatusBarControl();
             _status.Dock = DockStyle.Bottom;
@@ -252,11 +229,9 @@ namespace rNotes
 
             _editor.SetEditorFont(_cfg.FontName, _cfg.FontSize);
             // An unknown family in the settings file falls back to a default in the
-            // editor; show and keep the family actually in use so the pill never names
+            // editor; keep the family actually in use so the settings file never names
             // a font the document is not using.
             _cfg.FontName = _editor.BaseFont.Name;
-            _fontButton.Text = _cfg.FontName;
-            LayoutFontButtons();
             UpdateCaretReadout();
         }
 
@@ -279,10 +254,10 @@ namespace rNotes
         {
             if (disposing)
             {
-                if (_fontPicker != null)
+                if (_settingsForm != null)
                 {
-                    _fontPicker.Dispose();
-                    _fontPicker = null;
+                    _settingsForm.Dispose();
+                    _settingsForm = null;
                 }
                 if (_tips != null)
                 {
@@ -423,6 +398,9 @@ namespace rNotes
 
             MigrateOldReadOnlyGuide();
             SeedFirstRun();
+            // A note that was saved with blank lines or indentation before its first
+            // line would not name itself; trim that off before the files are listed.
+            _store.TrimLeadingWhitespace();
             SetMessage("");
             // Reopen the note that was open when the app last closed. ResolveLast
             // refuses anything outside this notes folder, so a copied portable
@@ -680,7 +658,9 @@ namespace rNotes
             string path;
             try
             {
-                path = _store.CreateUnique("Untitled", null);
+                // A new note is named after a fresh identity until its first line
+                // gives it a name of its own.
+                path = _store.CreateUnique("New Note - " + Guid.NewGuid().ToString(), null);
                 _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
             }
             catch (IOException ex)
@@ -1057,100 +1037,24 @@ namespace rNotes
 
         // --------------------------------------------------------------- chrome
 
-        private void LayoutFontButtons()
+        private void ShowSettings()
         {
-            if (_fontButton == null || _fontBar == null)
+            if (_settingsForm == null)
             {
+                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize);
+                _settingsForm.FontChosen = SetEditorFont;
+            }
+            else
+            {
+                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize);
+            }
+
+            if (_settingsForm.Visible)
+            {
+                _settingsForm.Activate();
                 return;
             }
-            int top = (_fontBar.Height - 24) / 2;
-            _sizeButton.SetBounds(Math.Max(80, _fontBar.Width - 12 - 66), top, 66, 24);
-            _fontButton.SetBounds(Math.Max(20, _fontBar.Width - 12 - 66 - 8 - 176), top, 176, 24);
-        }
-
-        private void ShowFontMenu()
-        {
-            // The picker is built once and reused. WinForms leaves one GDI handle
-            // behind for every ListBox it creates, even after Dispose, so a fresh
-            // picker per opening would grow the process by a handle each time.
-            if (_fontPicker == null)
-            {
-                _fontPicker = new FontPicker(FontFamilies(), _cfg.FontName);
-                _fontPicker.Chosen = delegate(string name) { SetEditorFont(name, _cfg.FontSize); };
-            }
-            _fontPicker.SelectFamily(_cfg.FontName);
-            _fontPicker.Show(_fontButton, new Point(0, _fontButton.Height + 2));
-        }
-
-        /// <summary>
-        /// Releases a drop-down once it has closed. Disposing it from inside Closed
-        /// runs while the popup is still unwinding its own close path, so the dispose
-        /// is posted behind the close and runs on the next message.
-        /// </summary>
-        private void DisposeAfterClose(ToolStripDropDown menu)
-        {
-            menu.Closed += delegate
-            {
-                if (IsDisposed || !IsHandleCreated)
-                {
-                    menu.Dispose();
-                    return;
-                }
-                try
-                {
-                    BeginInvoke(new Action(delegate { menu.Dispose(); }));
-                }
-                catch (InvalidOperationException)
-                {
-                    menu.Dispose();
-                }
-            };
-        }
-
-        private static List<string> _fontFamilies;
-
-        /// <summary>Installed fonts are enumerated once: the collection is slow and rarely changes.</summary>
-        private static List<string> FontFamilies()
-        {
-            if (_fontFamilies == null)
-            {
-                var names = new List<string>();
-                foreach (FontFamily family in FontFamily.Families)
-                {
-                    names.Add(family.Name);
-                }
-                names.Sort(StringComparer.OrdinalIgnoreCase);
-                _fontFamilies = names;
-            }
-            return _fontFamilies;
-        }
-
-        private void ShowSizeMenu()
-        {
-            var menu = new ContextMenuStrip();
-            StyleMenu(menu);
-            float[] sizes = { 8f, 9f, 9.5f, 10f, 10.5f, 11f, 11.5f, 12f, 13f, 14f, 15f, 16f, 18f, 20f, 22f, 24f, 28f, 32f, 36f, 42f, 48f, 60f, 72f };
-            foreach (float size in sizes)
-            {
-                bool selected = Math.Abs(_cfg.FontSize - size) < 0.01f;
-                var item = new ToolStripMenuItem((selected ? "\u2022 " : "   ") + size.ToString("0.#"));
-                float chosen = size;
-                item.Click += delegate { SetEditorFont(_cfg.FontName, chosen); };
-                menu.Items.Add(item);
-            }
-            DisposeAfterClose(menu);
-            menu.Show(_sizeButton, new Point(0, _sizeButton.Height + 2));
-        }
-
-        private static void StyleMenu(ContextMenuStrip menu)
-        {
-            menu.Renderer = new DarkMenuRenderer();
-            menu.BackColor = Theme.Bar;
-            menu.ForeColor = Theme.Text;
-            menu.Font = Theme.MenuFont;
-            menu.ShowImageMargin = false;
-            menu.ShowCheckMargin = false;
-            menu.MaximumSize = new Size(320, 520);
+            _settingsForm.Show(this);
         }
 
         private void SetEditorFont(string name, float size)
@@ -1170,12 +1074,14 @@ namespace rNotes
             }
 
             // The editor may have fallen back to another family (a font that was
-            // uninstalled, a broken name); the pill and the settings follow the font
-            // that is really on screen.
+            // uninstalled, a broken name); the settings follow the font that is
+            // really on screen.
             _cfg.FontName = _editor.BaseFont.Name;
-            _fontButton.Text = _cfg.FontName;
-            _sizeButton.Text = size.ToString("0.#");
             _cfg.Save();
+            if (_settingsForm != null)
+            {
+                _settingsForm.SetValues(_cfg.FontName, size);
+            }
         }
 
         private void UpdateTitle()

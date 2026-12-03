@@ -164,7 +164,7 @@ Start-Sleep -Milliseconds 250
 Start-Sleep -Milliseconds 1200
 Assert (Test-Path $notesDir) "pressing + recreates the notes folder"
 Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 1) ("the new note is written (" + @(Get-ChildItem $notesDir -Filter "*.md").Count + " file)")
-Assert ($p.MainWindowTitle -like "rNotes - Untitled*") ("the new note opens ('" + $p.MainWindowTitle + "')")
+Assert ($p.MainWindowTitle -like "rNotes - New Note - *") ("the new note opens ('" + $p.MainWindowTitle + "')")
 
 # ---------------------------------------------------------------- search-create, no folder
 # Deleting the only note empties the list, so Enter in the search box takes the

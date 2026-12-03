@@ -12,14 +12,19 @@ the left, the editor on the right.
   `Groceries.md`, and the file is renamed the next time the note is saved when the
   first line changes. A leading `#` heading mark is dropped, characters Windows
   forbids become spaces, a first line with no usable name leaves the file alone, and
-  a name another note already uses becomes `Name 2.md`.
+  a name another note already uses becomes `Name 2.md`. A new note starts life named
+  `New Note - <guid>` until its first line gives it a name.
+- **Leading whitespace is trimmed on startup**: every note is read when the app
+  opens, and whitespace before its first line (blank lines, indentation) is removed
+  so the first line is the text that names the note.
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
   When the notes outgrow the panel the scrollbar is dark like the rest of the window.
 - **Reopens where you left off**: the note that was open when the app closed is the
   one that opens next time. A note deleted since, or a `last=` path outside this
   notes folder (a copied portable folder), falls back to the first note.
-- **Toolbar**: new note (`+`), focus search, delete note (asks first), and a book
-  button that opens the welcome guide (recreating it if it was deleted).
+- **Toolbar**: new note (`+`), focus search, delete note (asks first), a book
+  button that opens the welcome guide (recreating it if it was deleted), and a gear
+  button that opens the settings window.
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
@@ -27,7 +32,9 @@ the left, the editor on the right.
   document stays plain text; colours are presentation only.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
-- **Font and size pickers** above the editor, remembered between runs.
+- **Settings window** behind the gear: pick an installed font family and size from
+  dark lists; the choice applies to the editor immediately and is remembered
+  between runs.
 - **Welcome guide**: seeded on first run as `Welcome to rNotes.md` with an example of
   every markdown feature and the characters needed to write it; the book button
   brings it back when you want it again.
@@ -95,15 +102,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/notes-io.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/titles.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/restore.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/menus.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/trim.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/close-guard.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
 filtering, deletion, the empty state, Ctrl+S, search-to-create, window resizing
-and the restored size. `font-picker.ps1` measures that the font popup opens
-without freezing the UI, then checks the chosen font in the settings file, on the
-pill and after a restart, and that a font name that no longer exists falls back to a
-real family on the pill and in the settings. `welcome.ps1` checks the seeded guide, its markdown
+and the restored size. `font-picker.ps1` opens the settings window from the gear,
+walks the font family and size lists with the arrow keys, checks that each pick
+reaches the settings file and survives a restart, and that a font name that no
+longer exists falls back to a real family that is recorded in the settings.
+`welcome.ps1` checks the seeded guide, its markdown
 samples, the word count in the status bar, and that deleting it and pressing the
 book button brings it back. `hover.ps1` sweeps the mouse down the note list and
 checks that the selection bar keeps its orange, only the row under the cursor is
@@ -119,10 +128,13 @@ autosave and Ctrl+S move the note, a taken name becomes `Name 2.md` without touc
 the other note, an empty first line and a heading mark are handled, and switching
 notes saves the outgoing note under its new name. `restore.ps1` checks that the last
 note reopens, and that a deleted note or a `last=` path outside the notes folder
-falls back to the first note. `menus.ps1` opens and closes the font and size menus
-twelve times each and measures the process's GDI and USER counts, so a drop-down
-that is recreated and never released shows up as growth. `close-guard.ps1` locks a
+falls back to the first note. `menus.ps1` opens and closes the settings window
+twelve times and measures the process's GDI and USER counts, so a window that is
+built anew and never released shows up as growth. `trim.ps1` checks that a
+startup scan strips blank lines and indentation before every note's first line,
+leaves the rest of each body alone, does not rewrite an already-clean note, and
+leaves no temporary files behind. `close-guard.ps1` locks a
 note, types, closes the window and checks that the warning appears, that declining
 keeps the window and its text, and that the edit saves once the lock is gone. All
-ten run against a copy of the exe in `%TEMP%\...` so your own notes are never
+eleven run against a copy of the exe in `%TEMP%\...` so your own notes are never
 touched.

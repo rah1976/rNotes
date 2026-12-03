@@ -68,6 +68,50 @@ namespace rNotes
             return Path.GetFileNameWithoutExtension(path);
         }
 
+        /// <summary>
+        /// Strips whitespace at the very start of every note, so a file that begins
+        /// with blank lines or indentation still opens on the line that names it.
+        /// A note that cannot be read or rewritten is skipped and left as it was.
+        /// </summary>
+        public int TrimLeadingWhitespace()
+        {
+            IList<string> paths;
+            try
+            {
+                paths = Paths();
+            }
+            catch (IOException)
+            {
+                return 0;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return 0;
+            }
+
+            int changed = 0;
+            foreach (string path in paths)
+            {
+                try
+                {
+                    string text = Read(path);
+                    string trimmed = text.TrimStart();
+                    if (!string.Equals(text, trimmed, StringComparison.Ordinal))
+                    {
+                        Write(path, trimmed);
+                        changed++;
+                    }
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+            return changed;
+        }
+
         /// <summary>The text before the first line break, trimmed.</summary>
         public static string FirstLine(string text)
         {
@@ -433,8 +477,8 @@ namespace rNotes
                 "  creates a new note when nothing matches\r\n" +
                 "- The + button starts a note, the bin deletes one, and the book button brings\r\n" +
                 "  this guide back if you remove it\r\n" +
+                "- The gear button opens the settings window, where you pick the font and size\r\n" +
                 "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
-                "- Pick a font and size with the controls above the editor\r\n" +
                 "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n";
         }
     }

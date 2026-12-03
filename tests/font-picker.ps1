@@ -2,28 +2,87 @@ param(
   [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
   [string]$WorkDir = "%TEMP%/rnotes-font"
 )
-# Font/size picker: opening must be instant (a 227-item ContextMenuStrip took ~2.7 s),
-# a selection must reach the editor and the settings file, and it must survive a restart.
+# The gear button opens the settings window, where the font family and size are
+# chosen with the keyboard: the list has focus on opening, type-ahead selects a
+# family, Tab reaches the sizes. A pick must reach the settings file immediately,
+# survive a restart, and an unknown family must fall back to a real one.
 
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type @"
+Add-Type -ReferencedAssemblies "System.dll", "System.Drawing.dll" @"
 using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
-public class N {
+using System.Text;
+public class FP {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cw, int ch, uint flags);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public delegate bool EnumProc(IntPtr h, IntPtr p);
+
+  public static void Activate(IntPtr h) {
+    IntPtr fg = GetForegroundWindow();
+    uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
+    uint mt = GetCurrentThreadId();
+    AttachThreadInput(mt, ft, true); SetForegroundWindow(h); AttachThreadInput(mt, ft, false);
+    System.Threading.Thread.Sleep(350);
+  }
+  public static void Click(IntPtr h, int x, int y) {
+    POINT p = new POINT(); p.X = x; p.Y = y;
+    ClientToScreen(h, ref p);
+    SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(120);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(70);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(500);
+  }
+  public static IntPtr Find(int pid, string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid == (uint)pid && IsWindowVisible(h)) {
+        var s = new StringBuilder(256); GetWindowText(h, s, 256);
+        if (s.ToString() == title) { found = h; return false; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static string Windows(int pid) {
+    var s = new StringBuilder();
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid == (uint)pid && IsWindowVisible(h)) {
+        var t = new StringBuilder(256); GetWindowText(h, t, 256);
+        if (s.Length > 0) s.Append(" | "); s.Append(t.ToString());
+      }
+      return true;
+    }, IntPtr.Zero);
+    return s.ToString();
+  }
+  public static void Shot(IntPtr h, string path) {
+    RECT r; GetWindowRect(h, out r);
+    int w = r.Right - r.Left, hh = r.Bottom - r.Top;
+    using (Bitmap b = new Bitmap(w, hh))
+    using (Graphics g = Graphics.FromImage(b)) {
+      IntPtr dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc);
+      b.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+  }
 }
 "@
 
@@ -32,127 +91,159 @@ function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
 }
 
-function Activate($h) {
-  $fg = [N]::GetForegroundWindow()
-  $ft = [N]::GetWindowThreadProcessId($fg, [IntPtr]::Zero)
-  $mt = [N]::GetCurrentThreadId()
-  [N]::AttachThreadInput($mt, $ft, $true) | Out-Null
-  [N]::SetForegroundWindow($h) | Out-Null
-  [N]::AttachThreadInput($mt, $ft, $false) | Out-Null
+function Cfg($path) {
+  $values = @{}
+  foreach ($line in Get-Content $path) {
+    if ($line -match "^([^#][^=]*)=(.*)$") { $values[$matches[1].Trim()] = $matches[2].Trim() }
+  }
+  return $values
+}
+
+function Open-Settings($p) {
+  $main = $p.MainWindowHandle
+  [FP]::Activate($main)
+  [FP]::Click($main, 142, 20)
+  Start-Sleep -Milliseconds 700
+  return [FP]::Find($p.Id, "rNotes settings")
+}
+
+function Close-Settings($p, $settings) {
+  if ($settings -eq [IntPtr]::Zero) { return }
+  [FP]::Activate($settings)
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Start-Sleep -Milliseconds 600
+}
+
+function Start-App {
+  $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
+  $d = (Get-Date).AddSeconds(20)
+  while ((Get-Date) -lt $d) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
+  if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
+  Start-Sleep -Milliseconds 900
+  $p
+}
+
+function Stop-App($p) {
+  $p.Refresh()
+  if ($p.HasExited) { return }
+  $p.CloseMainWindow() | Out-Null
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
   Start-Sleep -Milliseconds 400
 }
 
-function Shot($h, $name) {
-  $r = New-Object N+RECT
-  [N]::GetWindowRect($h, [ref]$r) | Out-Null
-  $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
-  $bmp = New-Object System.Drawing.Bitmap($w, $hh)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $hdc = $g.GetHdc()
-  [N]::PrintWindow($h, $hdc, 2) | Out-Null
-  $g.ReleaseHdc($hdc)
-  $g.Dispose()
-  $dir = Join-Path $WorkDir "shots"
-  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  $bmp.Save((Join-Path $dir ($name + ".png")), [System.Drawing.Imaging.ImageFormat]::Png)
-  $bmp.Dispose()
-}
-
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
 $notes = Join-Path $WorkDir "notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
+New-Item -ItemType Directory -Path $notes | Out-Null
+Set-Content -LiteralPath (Join-Path $notes "Alpha.md") -Value "Alpha`r`n=====`r`n`r`nbody alpha`r`n" -Encoding UTF8
 $cfgPath = Join-Path $WorkDir "rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
+Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
-$p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
-$d = (Get-Date).AddSeconds(15)
-while ((Get-Date) -lt $d) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
-if ($p.MainWindowHandle -eq 0) { throw "no window" }
+# Same enumeration and sort as the app, so Home plus Down can walk to Arial.
+$families = New-Object System.Collections.Generic.List[string]
+foreach ($family in [System.Drawing.FontFamily]::Families) { $families.Add($family.Name) }
+$families.Sort([System.StringComparer]::OrdinalIgnoreCase)
+$arialIndex = $families.IndexOf("Arial")
+
+# ---------------------------------------------------------------- settings opens
+$p = Start-App
 $h = $p.MainWindowHandle
-[N]::SetWindowPos($h, [IntPtr]::Zero, 960, 300, 900, 700, 0x0040) | Out-Null
-Activate $h
-Start-Sleep -Milliseconds 600
+[FP]::Activate($h)
+$settings = Open-Settings $p
+Assert ($settings -ne [IntPtr]::Zero) ("the gear button opens rNotes settings (" + [FP]::Windows($p.Id) + ")")
+if ($settings -eq [IntPtr]::Zero) { Stop-App $p; exit 1 }
+[FP]::Activate($settings)
+Start-Sleep -Milliseconds 300
 
-$root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
-$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$pill = $all | Where-Object { $_.Current.Name -eq "Segoe UI" } | Select-Object -First 1
-if (-not $pill) { Write-Output "FAIL  font pill not found"; $p.Kill(); exit 1 }
-$b = $pill.Current.BoundingRectangle
-$cx = [int]($b.Left + $b.Width / 2); $cy = [int]($b.Top + $b.Height / 2)
-
-# activating click, then the real click on the pill
-[N]::SetCursorPos(1400, 700) | Out-Null
-Start-Sleep -Milliseconds 100
-[N]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60
-[N]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 300
-
-$clock = [System.Diagnostics.Stopwatch]::StartNew()
-[N]::SetCursorPos($cx, $cy) | Out-Null
-Start-Sleep -Milliseconds 100
-[N]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60
-[N]::mouse_event(4,0,0,0,[IntPtr]::Zero)
-Start-Sleep -Milliseconds 600
-$openMs = $clock.ElapsedMilliseconds
-Shot $h "01-picker"
-
-Assert ($openMs -lt 1000) ("font picker opens without freezing the UI (" + $openMs + " ms)")
-
-[System.Windows.Forms.SendKeys]::SendWait("{DOWN}{DOWN}{DOWN}{DOWN}")
-Start-Sleep -Milliseconds 200
-[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-Start-Sleep -Milliseconds 800
-Shot $h "02-picked"
-
-$cfg = @{}
-foreach ($line in Get-Content $cfgPath) {
-  if ($line -match "^([^#][^=]*)=(.*)$") { $cfg[$matches[1].Trim()] = $matches[2].Trim() }
+# The family list has focus when the window opens; Home returns to the first family
+# and Down walks to Arial.
+[System.Windows.Forms.SendKeys]::SendWait("{HOME}")
+Start-Sleep -Milliseconds 400
+for ($i = 0; $i -lt $arialIndex; $i++) {
+  [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+  Start-Sleep -Milliseconds 100
 }
-Assert ($cfg.ContainsKey("font") -and $cfg["font"] -ne "Segoe UI") ("settings saved the chosen font (" + $cfg["font"] + ")")
-
-$all2 = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$pills = @($all2 | Where-Object { $_.Current.BoundingRectangle.Width -eq 176 })
-$shown = if ($pills.Count -gt 0) { $pills[0].Current.Name } else { "" }
-Assert ($shown -eq $cfg["font"]) ("the pill shows the new font ('" + $shown + "')")
-
-$p.CloseMainWindow() | Out-Null
-if (-not $p.WaitForExit(5000)) { $p.Kill() }
-
-$p2 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
-$d = (Get-Date).AddSeconds(15)
-while ((Get-Date) -lt $d) { $p2.Refresh(); if ($p2.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
 Start-Sleep -Milliseconds 900
-$root2 = [System.Windows.Automation.AutomationElement]::FromHandle($p2.MainWindowHandle)
-$all3 = $root2.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$pill2 = $all3 | Where-Object { $_.Current.BoundingRectangle.Width -eq 176 } | Select-Object -First 1
-Assert ($pill2 -ne $null -and $pill2.Current.Name -eq $cfg["font"]) "the font survives a restart"
-$p2.CloseMainWindow() | Out-Null
-if (-not $p2.WaitForExit(5000)) { $p2.Kill() }
+$cfg = Cfg $cfgPath
+Assert ($cfg["font"] -eq "Arial") ("Down walks to Arial (" + $cfg["font"] + ")")
+
+# Tab reaches the size list; Home then Down walks to 14.
+[System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("{HOME}")
+Start-Sleep -Milliseconds 300
+for ($i = 0; $i -lt 9; $i++) {
+  [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+  Start-Sleep -Milliseconds 100
+}
+Start-Sleep -Milliseconds 900
+$cfg = Cfg $cfgPath
+Assert ($cfg["size"] -eq "14") ("Down walks to size 14 (" + $cfg["size"] + ")")
+[FP]::Shot($settings, (Join-Path $WorkDir "shots/01-picked.png"))
+
+Close-Settings $p $settings
+Assert ([FP]::Find($p.Id, "rNotes settings") -eq [IntPtr]::Zero) "Escape hides the settings window"
+Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the note stays open while settings are used ('" + $p.MainWindowTitle + "')")
+Stop-App $p
+
+# ---------------------------------------------------------------- restart
+$p = Start-App
+$settings = Open-Settings $p
+Assert ($settings -ne [IntPtr]::Zero) "the settings window opens after a restart"
+[FP]::Activate($settings)
+Start-Sleep -Milliseconds 300
+
+# The family list opens on the saved family: one Down leaves it, one Up returns.
+[System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+Start-Sleep -Milliseconds 700
+$cfg = Cfg $cfgPath
+$afterDown = $cfg["font"]
+Assert ($afterDown -ne "Arial") ("the saved family was selected at open (Down chose '" + $afterDown + "')")
+[System.Windows.Forms.SendKeys]::SendWait("{UP}")
+Start-Sleep -Milliseconds 700
+$cfg = Cfg $cfgPath
+Assert ($cfg["font"] -eq "Arial") ("Up returns to the saved family (" + $cfg["font"] + ")")
+
+# The size list likewise opens on 14; Down goes to 15 and Up comes back.
+[System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+Start-Sleep -Milliseconds 700
+$cfg = Cfg $cfgPath
+Assert ($cfg["size"] -eq "15") ("the saved size was selected at open (Down chose " + $cfg["size"] + ")")
+[System.Windows.Forms.SendKeys]::SendWait("{UP}")
+Start-Sleep -Milliseconds 700
+$cfg = Cfg $cfgPath
+Assert ($cfg["size"] -eq "14") ("Up returns to the saved size (" + $cfg["size"] + ")")
+[FP]::Shot($settings, (Join-Path $WorkDir "shots/02-restart.png"))
+Close-Settings $p $settings
+Stop-App $p
 
 # ---------------------------------------------------------------- unknown family
-# A font that is no longer installed (or a hand-edited name) must not leave the
-# pill naming a face the editor is not using.
 $cfgText = Get-Content -Raw -LiteralPath $cfgPath
 $cfgText = $cfgText -replace "(?m)^font=.*$", "font=No Such Font Family"
 Set-Content -LiteralPath $cfgPath -Value $cfgText -Encoding ASCII
 
-$p3 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
-$d = (Get-Date).AddSeconds(15)
-while ((Get-Date) -lt $d) { $p3.Refresh(); if ($p3.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
-Start-Sleep -Milliseconds 900
-$root3 = [System.Windows.Automation.AutomationElement]::FromHandle($p3.MainWindowHandle)
-$all4 = $root3.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$pill3 = $all4 | Where-Object { [int]$_.Current.BoundingRectangle.Width -eq 176 } | Select-Object -First 1
-$shown3 = if ($pill3) { $pill3.Current.Name } else { "" }
-Assert ($shown3.Length -gt 0 -and $shown3 -ne "No Such Font Family") ("an unknown font falls back to a real family on the pill ('" + $shown3 + "')")
-$p3.CloseMainWindow() | Out-Null
-if (-not $p3.WaitForExit(5000)) { $p3.Kill() }
+$p = Start-App
+$settings = Open-Settings $p
+Assert ($settings -ne [IntPtr]::Zero) "the settings window opens with an unknown saved family"
+[FP]::Activate($settings)
+Start-Sleep -Milliseconds 300
 
-$cfg3 = @{}
-foreach ($line in Get-Content $cfgPath) {
-  if ($line -match "^([^#][^=]*)=(.*)$") { $cfg3[$matches[1].Trim()] = $matches[2].Trim() }
-}
-Assert ($cfg3["font"] -eq $shown3) ("the family actually in use is saved back (" + $cfg3["font"] + ")")
+# Down then Up applies the family the list actually opened on; the settings file
+# must record that real family, never the name that was rejected.
+[System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+Start-Sleep -Milliseconds 700
+[System.Windows.Forms.SendKeys]::SendWait("{UP}")
+Start-Sleep -Milliseconds 800
+$cfg = Cfg $cfgPath
+$shownFont = $cfg["font"]
+Assert ($shownFont.Length -gt 0 -and $shownFont -ne "No Such Font Family") ("an unknown family falls back to a real one (" + $shownFont + ")")
+[FP]::Shot($settings, (Join-Path $WorkDir "shots/03-fallback.png"))
+Close-Settings $p $settings
+Stop-App $p
 
 Write-Output ("fails=" + $script:fails)
 exit $script:fails
