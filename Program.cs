@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 
 namespace rNotes
@@ -15,16 +14,6 @@ namespace rNotes
             // bring them into rNotes\ before anything reads a path.
             AppPaths.MigrateLegacyLayout();
             AppDomain.CurrentDomain.AssemblyResolve += ResolveFromDlls;
-            try
-            {
-                // Must run before the first WebView2 is created. A build without
-                // the WebView2 files must still start in the built-in editor, so
-                // a missing assembly fails here and is ignored.
-                ConfigureWebView2Loader();
-            }
-            catch (Exception)
-            {
-            }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -32,8 +21,8 @@ namespace rNotes
         }
 
         /// <summary>
-        /// The WebView2 assemblies live in rNotes\dlls with the rest of the data,
-        /// so they are resolved from there instead of beside the exe.
+        /// The WebView2 assemblies are unpacked into rNotes\lib\dlls by the exe
+        /// itself, so they are resolved from there instead of beside the exe.
         /// </summary>
         private static Assembly ResolveFromDlls(object sender, ResolveEventArgs args)
         {
@@ -50,16 +39,6 @@ namespace rNotes
             {
             }
             return null;
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ConfigureWebView2Loader()
-        {
-            string folder = AppPaths.DllsFolder;
-            if (Directory.Exists(folder))
-            {
-                Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(folder);
-            }
         }
     }
 }

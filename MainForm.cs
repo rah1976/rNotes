@@ -471,6 +471,17 @@ namespace rNotes
             UseWaitCursor = true;
             try
             {
+                // The exe carries the WebView2 files; unpack them before any
+                // WebView2 type is touched, then point the native loader at the
+                // folder. Both steps stay inside this try so a read-only or
+                // blocked folder falls back to the built-in editor.
+                string assetError;
+                if (!WebView2Assets.EnsureExtracted(out assetError))
+                {
+                    throw new IOException("the WebView2 files could not be unpacked: " + assetError);
+                }
+                WebView2Assets.ConfigureLoader();
+
                 // Creation lives in its own method: when the WebView2 assemblies
                 // are absent, the JIT failure happens inside this try and the app
                 // falls back instead of dying on a missing type.

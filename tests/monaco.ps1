@@ -219,7 +219,7 @@ function Prepare-Folder($dir, $copyRuntime) {
     Get-ChildItem -Path $exeDir | ForEach-Object {
       Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
     }
-    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
+    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\dlls", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
       $p = Join-Path $dir $junk
       if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
@@ -248,6 +248,8 @@ $h = $p.MainWindowHandle
 [MN]::Activate($h)
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the first note opens ('" + $p.MainWindowTitle + "')")
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the WebView2 browser window is visible inside the editor"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the exe unpacks the WebView2 assemblies into rNotes\\lib\\dlls"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the exe unpacks the native WebView2 loader"
 $status = StatusText $h
 Assert ($status -match "2 notes") ("the status bar reports both notes ('" + $status + "')")
 Shot $h (Join-Path $WorkDir "shots/01-monaco-start.png") $true
@@ -428,7 +430,31 @@ if (-not $exited) { $p.Kill() }
 Start-Sleep -Milliseconds 400
 Assert ((Get-Content -LiteralPath $betaPath -Raw).Contains("close-save")) "closing the window saves the Monaco note"
 
-# ---------------------------------------------------------------- no WebView2 files
+# ---------------------------------------------------------------- exe only
+# The whole point of the embedded files: one exe in a folder, no DLLs, and
+# Monaco still starts by unpacking what it needs.
+$onlyDir = Join-Path $WorkDir "exe-only"
+Prepare-Folder $onlyDir $false
+New-Item -ItemType Directory -Path (Join-Path $onlyDir "rNotes\notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes/notes/Alpha.md"),
+  "Alpha`r`n`r`nbody alpha`r`n", $utf8)
+[System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg"),
+  "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)
+$p = Start-App $onlyDir
+$h = $p.MainWindowHandle
+Start-Sleep -Milliseconds 3500
+$status = StatusText $h
+Assert (-not $p.HasExited) "a folder holding only rNotes.exe starts"
+Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the exe alone unpacks the WebView2 files and starts Monaco"
+Assert (Test-Path (Join-Path $onlyDir "rNotes\lib\dlls\WebView2Loader.dll")) "the unpacked native loader lands in rNotes\\lib\\dlls"
+$cfg = Cfg (Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg")
+Assert ($cfg["editor"] -eq "monaco") "Monaco stays selected with nothing beside the exe"
+Stop-App $p
+
+# ---------------------------------------------------------------- blocked unpack
+# The exe carries the WebView2 files, so a copy without a dlls folder is no longer
+# broken: it unpacks them itself. A file where rNotes\lib\dlls should be makes the
+# unpack impossible, which must fall back to the built-in editor instead of dying.
 $missingDir = Join-Path $WorkDir "missing"
 Prepare-Folder $missingDir $false
 New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-Null
@@ -436,13 +462,15 @@ New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 [System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg"),
   "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)
+Set-Content -LiteralPath (Join-Path $missingDir "rNotes\lib\dlls") -Value "not a folder" -Encoding ASCII
 $p = Start-App $missingDir
 $h = $p.MainWindowHandle
 Start-Sleep -Milliseconds 800
 $status = StatusText $h
-Assert (-not $p.HasExited) "the app still runs when the WebView2 files are missing"
+Assert (-not $p.HasExited) "the app still runs when the WebView2 files cannot be unpacked"
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the note opens in the fallback editor"
 Assert ($status -match "unavailable") ("the status bar says Monaco is unavailable ('" + $status + "')")
+Assert ((Get-Item (Join-Path $missingDir "rNotes\lib\dlls")).PSIsContainer -eq $false) "the blocked path is left alone"
 $cfg = Cfg (Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg")
 Assert ($cfg["editor"] -eq "builtin") ("the fallback is remembered as editor=builtin (" + $cfg["editor"] + ")")
 Stop-App $p

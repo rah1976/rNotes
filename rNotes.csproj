@@ -27,6 +27,9 @@
     <EmbeddedResource Include="assets\App.ico" LogicalName="rNotes.app.ico" />
     <EmbeddedResource Include="assets\monaco.zip" LogicalName="rNotes.monaco.zip" />
     <EmbeddedResource Include="assets\monaco-index.html" LogicalName="rNotes.monaco.html" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll')" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.WinForms.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll')" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="rNotes.webview2.WebView2Loader.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll')" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" />
   </ItemGroup>
 
   <Target Name="BumpBuildNumber" BeforeTargets="GetAssemblyVersion" Condition="'$(DesignTimeBuild)' != 'true'">
@@ -54,23 +57,18 @@
     <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
   </Target>
 
-  <!-- One folder beside the exe: rNotes\ holds notes\, exports\ and lib\. lib\
-       carries the WebView2 files, the settings file and the editor caches.
-       Program.cs resolves the assemblies from rNotes\lib\dlls and points the
-       WebView2 loader there, so nothing else may be copied beside the exe. -->
+  <!-- The WebView2 files ship inside the exe as resources; WebView2Assets unpacks
+       them into rNotes\lib\dlls on the first Monaco start. Nothing but rNotes.exe
+       (and its config and pdb) belongs beside the exe. -->
+  <Target Name="CheckWebView2Assets" BeforeTargets="PrepareResources" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll')" Text="The Microsoft.Web.WebView2 package files to embed were not found; restore the project." />
+  </Target>
+
   <Target Name="ArrangePortableLayout" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
-    <PropertyGroup>
-      <_DllFolder>$(TargetDir)rNotes\lib\dlls</_DllFolder>
-    </PropertyGroup>
-    <ItemGroup>
-      <_WebView2Output Include="$(TargetDir)Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(TargetDir)Microsoft.Web.WebView2.Core.dll')" />
-      <_WebView2Output Include="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" Condition="Exists('$(TargetDir)Microsoft.Web.WebView2.WinForms.dll')" />
-      <_WebView2Output Include="$(TargetDir)WebView2Loader.dll" Condition="Exists('$(TargetDir)WebView2Loader.dll')" />
-    </ItemGroup>
-    <MakeDir Directories="$(_DllFolder)" />
-    <Copy SourceFiles="@(_WebView2Output)" DestinationFolder="$(_DllFolder)" OverwriteReadOnlyFiles="true" Condition="'@(_WebView2Output)' != ''" />
-    <Delete Files="@(_WebView2Output)" />
+    <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Core.dll" />
+    <Delete Files="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Wpf.dll" />
+    <Delete Files="$(TargetDir)WebView2Loader.dll" />
     <RemoveDir Directories="$(TargetDir)runtimes" />
   </Target>
 
