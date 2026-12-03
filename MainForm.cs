@@ -41,6 +41,8 @@ namespace rNotes
         private readonly StatusBarControl _status;
         private readonly Timer _autosave;
 
+        private FontPicker _fontPicker;
+
         private string _currentPath;
         private bool _loading;
         private bool _dirty;
@@ -249,6 +251,11 @@ namespace rNotes
             PerformLayout();
 
             _editor.SetEditorFont(_cfg.FontName, _cfg.FontSize);
+            // An unknown family in the settings file falls back to a default in the
+            // editor; show and keep the family actually in use so the pill never names
+            // a font the document is not using.
+            _cfg.FontName = _editor.BaseFont.Name;
+            _fontButton.Text = _cfg.FontName;
             LayoutFontButtons();
             UpdateCaretReadout();
         }
@@ -266,6 +273,28 @@ namespace rNotes
             {
                 return null;
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_fontPicker != null)
+                {
+                    _fontPicker.Dispose();
+                    _fontPicker = null;
+                }
+                if (_tips != null)
+                {
+                    _tips.Dispose();
+                }
+                if (_autosave != null)
+                {
+                    _autosave.Stop();
+                    _autosave.Dispose();
+                }
+            }
+            base.Dispose(disposing);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -395,7 +424,10 @@ namespace rNotes
             MigrateOldReadOnlyGuide();
             SeedFirstRun();
             SetMessage("");
-            RefreshList(null, null);
+            // Reopen the note that was open when the app last closed. ResolveLast
+            // refuses anything outside this notes folder, so a copied portable
+            // folder whose settings still point at the old location opens normally.
+            RefreshList(null, _store.ResolveLast(_cfg.LastNote));
             if (_list.Items.Count > 0 && _list.SelectedIndex < 0)
             {
                 _list.SelectedIndex = 0;
@@ -878,8 +910,22 @@ namespace rNotes
                 return;
             }
 
-            string path = _store.CreateUnique(query, null);
-            _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
+            string path;
+            try
+            {
+                path = _store.CreateUnique(query, null);
+                _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not create note: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not create note: " + ex.Message);
+                return;
+            }
             _search.Clear();
             RefreshList(null, path);
             _list.SelectedIndex = IndexOfPath(path);
@@ -1024,9 +1070,41 @@ namespace rNotes
 
         private void ShowFontMenu()
         {
-            var picker = new FontPicker(FontFamilies(), _cfg.FontName);
-            picker.Chosen = delegate(string name) { SetEditorFont(name, _cfg.FontSize); };
-            picker.Show(_fontButton, new Point(0, _fontButton.Height + 2));
+            // The picker is built once and reused. WinForms leaves one GDI handle
+            // behind for every ListBox it creates, even after Dispose, so a fresh
+            // picker per opening would grow the process by a handle each time.
+            if (_fontPicker == null)
+            {
+                _fontPicker = new FontPicker(FontFamilies(), _cfg.FontName);
+                _fontPicker.Chosen = delegate(string name) { SetEditorFont(name, _cfg.FontSize); };
+            }
+            _fontPicker.SelectFamily(_cfg.FontName);
+            _fontPicker.Show(_fontButton, new Point(0, _fontButton.Height + 2));
+        }
+
+        /// <summary>
+        /// Releases a drop-down once it has closed. Disposing it from inside Closed
+        /// runs while the popup is still unwinding its own close path, so the dispose
+        /// is posted behind the close and runs on the next message.
+        /// </summary>
+        private void DisposeAfterClose(ToolStripDropDown menu)
+        {
+            menu.Closed += delegate
+            {
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    menu.Dispose();
+                    return;
+                }
+                try
+                {
+                    BeginInvoke(new Action(delegate { menu.Dispose(); }));
+                }
+                catch (InvalidOperationException)
+                {
+                    menu.Dispose();
+                }
+            };
         }
 
         private static List<string> _fontFamilies;
@@ -1060,6 +1138,7 @@ namespace rNotes
                 item.Click += delegate { SetEditorFont(_cfg.FontName, chosen); };
                 menu.Items.Add(item);
             }
+            DisposeAfterClose(menu);
             menu.Show(_sizeButton, new Point(0, _sizeButton.Height + 2));
         }
 
@@ -1068,7 +1147,7 @@ namespace rNotes
             menu.Renderer = new DarkMenuRenderer();
             menu.BackColor = Theme.Bar;
             menu.ForeColor = Theme.Text;
-            menu.Font = new Font("Segoe UI", 9.5f);
+            menu.Font = Theme.MenuFont;
             menu.ShowImageMargin = false;
             menu.ShowCheckMargin = false;
             menu.MaximumSize = new Size(320, 520);
@@ -1076,10 +1155,7 @@ namespace rNotes
 
         private void SetEditorFont(string name, float size)
         {
-            _cfg.FontName = name;
             _cfg.FontSize = size;
-            _fontButton.Text = name;
-            _sizeButton.Text = size.ToString("0.#");
 
             // Re-styling the document raises TextChanged; the note itself did not change.
             bool wasLoading = _loading;
@@ -1092,6 +1168,13 @@ namespace rNotes
             {
                 _loading = wasLoading;
             }
+
+            // The editor may have fallen back to another family (a font that was
+            // uninstalled, a broken name); the pill and the settings follow the font
+            // that is really on screen.
+            _cfg.FontName = _editor.BaseFont.Name;
+            _fontButton.Text = _cfg.FontName;
+            _sizeButton.Text = size.ToString("0.#");
             _cfg.Save();
         }
 

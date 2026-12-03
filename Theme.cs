@@ -26,6 +26,12 @@ namespace rNotes
         public static readonly Color LineHighlight = Color.FromArgb(45, 44, 44);
         public static readonly Color Field = Color.FromArgb(37, 36, 36);
 
+        /// <summary>
+        /// One 9.5 pt face for every drop-down. Allocating a Font per opening put a
+        /// new GDI handle in the process each time and nothing released it.
+        /// </summary>
+        public static readonly Font MenuFont = new Font("Segoe UI", 9.5f);
+
         public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
         {
             int d = radius * 2;

@@ -33,6 +33,17 @@ public class Io {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   public delegate bool EnumProc(IntPtr h, IntPtr p);
 
+  /// <summary>Visible top-level windows owned by the process.</summary>
+  public static int Windows(int pid) {
+    int n = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid == (uint)pid && IsWindowVisible(h)) n++;
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+
   public static void Activate(IntPtr h) {
     IntPtr fg = GetForegroundWindow();
     uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
@@ -155,8 +166,40 @@ Assert (Test-Path $notesDir) "pressing + recreates the notes folder"
 Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 1) ("the new note is written (" + @(Get-ChildItem $notesDir -Filter "*.md").Count + " file)")
 Assert ($p.MainWindowTitle -like "rNotes - Untitled*") ("the new note opens ('" + $p.MainWindowTitle + "')")
 
+# ---------------------------------------------------------------- search-create, no folder
+# Deleting the only note empties the list, so Enter in the search box takes the
+# create path. With the notes folder replaced by a plain file that create throws;
+# it has to be reported in the status bar, never raised as an error dialog.
+[Io]::Activate($h)
+[Io]::Click($h, 90, 91)
+Start-Sleep -Milliseconds 500
+[Io]::Click($h, 82, 20)
+Start-Sleep -Milliseconds 700
+[System.Windows.Forms.SendKeys]::SendWait("%y")
+Start-Sleep -Milliseconds 900
+Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 0) "the list can be emptied before the folder is broken"
+
+$held = Join-Path $WorkDir "notes-held"
+if (Test-Path $held) { Remove-Item $held -Recurse -Force }
+Rename-Item -LiteralPath $notesDir -NewName "notes-held"
+Set-Content -LiteralPath $notesDir -Value "not a folder" -Encoding ASCII
+
+[Io]::Activate($h)
+[System.Windows.Forms.SendKeys]::SendWait("^f")
+Start-Sleep -Milliseconds 250
+[System.Windows.Forms.SendKeys]::SendWait("zzz")
+Start-Sleep -Milliseconds 700
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+Start-Sleep -Milliseconds 1200
+
+$p.Refresh()
+Assert (-not $p.HasExited) "a create from the search box that cannot write does not kill the app"
+Assert ([Io]::Windows($p.Id) -eq 1) ("no error dialog covers the window (" + [Io]::Windows($p.Id) + " visible windows)")
+
 $p.Refresh()
 if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(5000)) { $p.Kill() } }
+Remove-Item -LiteralPath $notesDir -Force
+Rename-Item -LiteralPath $held -NewName "notes"
 Remove-Item $notesDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Output ("fails=" + $script:fails)

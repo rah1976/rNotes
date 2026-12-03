@@ -186,6 +186,49 @@ namespace rNotes
         }
 
         /// <summary>
+        /// The note named by the settings file, if it is still a note in this folder.
+        /// A copied portable folder can carry a <c>last=</c> path that points into the
+        /// old folder; opening that would edit a note outside the notes folder, so a
+        /// path of any other folder, or a file that is gone, is ignored.
+        /// </summary>
+        public string ResolveLast(string last)
+        {
+            if (string.IsNullOrEmpty(last))
+            {
+                return null;
+            }
+            try
+            {
+                string full = Path.IsPathRooted(last)
+                    ? Path.GetFullPath(last)
+                    : Path.GetFullPath(Path.Combine(Folder, last));
+                string folder = Path.GetFullPath(Folder).TrimEnd(Path.DirectorySeparatorChar);
+                string parent = Path.GetDirectoryName(full);
+                if (parent == null || !string.Equals(parent.TrimEnd(Path.DirectorySeparatorChar), folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                if (!string.Equals(Path.GetExtension(full), ".md", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+                {
+                    return null;
+                }
+                return full;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Writes through a temporary file and swaps it in, so a crash or power cut
         /// during a save leaves the old note intact instead of a half-written one.
         /// </summary>
@@ -210,7 +253,36 @@ namespace rNotes
                     catch (PlatformNotSupportedException)
                     {
                     }
-                    File.Delete(path);
+
+                    // Delete-then-move has a window where no note exists at all. Keep
+                    // the old file under .bak until the new one is in place, so a
+                    // failure here leaves the previous text recoverable instead of
+                    // deleting both copies.
+                    string backup = path + ".bak";
+                    File.Move(path, backup);
+                    try
+                    {
+                        File.Move(tmp, path);
+                    }
+                    catch
+                    {
+                        if (!File.Exists(path))
+                        {
+                            try
+                            {
+                                File.Move(backup, path);
+                            }
+                            catch (IOException)
+                            {
+                            }
+                            catch (UnauthorizedAccessException)
+                            {
+                            }
+                        }
+                        throw;
+                    }
+                    TryDelete(backup);
+                    return;
                 }
                 File.Move(tmp, path);
             }

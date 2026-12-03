@@ -15,6 +15,9 @@ the left, the editor on the right.
   a name another note already uses becomes `Name 2.md`.
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
   When the notes outgrow the panel the scrollbar is dark like the rest of the window.
+- **Reopens where you left off**: the note that was open when the app closed is the
+  one that opens next time. A note deleted since, or a `last=` path outside this
+  notes folder (a copied portable folder), falls back to the first note.
 - **Toolbar**: new note (`+`), focus search, delete note (asks first), and a book
   button that opens the welcome guide (recreating it if it was deleted).
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
@@ -90,13 +93,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/hover.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scrollbar.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/notes-io.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/titles.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/restore.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/menus.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/close-guard.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
 filtering, deletion, the empty state, Ctrl+S, search-to-create, window resizing
 and the restored size. `font-picker.ps1` measures that the font popup opens
 without freezing the UI, then checks the chosen font in the settings file, on the
-pill and after a restart. `welcome.ps1` checks the seeded guide, its markdown
+pill and after a restart, and that a font name that no longer exists falls back to a
+real family on the pill and in the settings. `welcome.ps1` checks the seeded guide, its markdown
 samples, the word count in the status bar, and that deleting it and pressing the
 book button brings it back. `hover.ps1` sweeps the mouse down the note list and
 checks that the selection bar keeps its orange, only the row under the cursor is
@@ -104,10 +111,18 @@ tinted, the rows it left are back to the window colour, and the strip under the
 last note stays background. `scrollbar.ps1` gives the list 40 notes and measures
 that the scrollbar it draws is dark. `notes-io.ps1` checks the storage edge
 cases: a note that cannot be read never takes over the editor, typing then saving
-leaves the other note alone, no `.tmp` files are left behind, and deleting the
+leaves the other note alone, no `.tmp` files are left behind, deleting the
 notes folder under the running app neither raises an error dialog nor stops new
-notes from being created. `titles.ps1` checks that the first line names the file:
+notes from being created, and a create from the search box with an unusable folder
+reports in the status bar instead of opening the error dialog. `titles.ps1` checks that the first line names the file:
 autosave and Ctrl+S move the note, a taken name becomes `Name 2.md` without touching
 the other note, an empty first line and a heading mark are handled, and switching
-notes saves the outgoing note under its new name. All seven run against a copy of
-the exe in `%TEMP%\...` so your own notes are never touched.
+notes saves the outgoing note under its new name. `restore.ps1` checks that the last
+note reopens, and that a deleted note or a `last=` path outside the notes folder
+falls back to the first note. `menus.ps1` opens and closes the font and size menus
+twelve times each and measures the process's GDI and USER counts, so a drop-down
+that is recreated and never released shows up as growth. `close-guard.ps1` locks a
+note, types, closes the window and checks that the warning appears, that declining
+keeps the window and its text, and that the edit saves once the lock is gone. All
+ten run against a copy of the exe in `%TEMP%\...` so your own notes are never
+touched.

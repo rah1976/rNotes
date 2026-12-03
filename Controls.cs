@@ -606,11 +606,13 @@ namespace rNotes
                 g.DrawLine(pen, 0, 0, Width, 0);
             }
 
-            TextRenderer.DrawText(g, _left, Font, new Rectangle(12, 0, Math.Max(10, Width - 140), Height),
+            // The right readout is measured first so a long status message is
+            // ellipsized before it can run underneath the line:column and version.
+            int rightWidth = TextRenderer.MeasureText(_right, Font).Width;
+            TextRenderer.DrawText(g, _left, Font, new Rectangle(12, 0, Math.Max(10, Width - rightWidth - 36), Height),
                 Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            int w = TextRenderer.MeasureText(_right, Font).Width;
-            TextRenderer.DrawText(g, _right, Font, new Rectangle(Width - w - 12, 0, w + 1, Height),
+            TextRenderer.DrawText(g, _right, Font, new Rectangle(Width - rightWidth - 12, 0, rightWidth + 1, Height),
                 Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         }
     }
@@ -640,7 +642,7 @@ namespace rNotes
             _list.BorderStyle = BorderStyle.None;
             _list.BackColor = Theme.Bar;
             _list.ForeColor = Theme.Text;
-            _list.Font = new Font("Segoe UI", 9.5f);
+            _list.Font = Theme.MenuFont;
             _list.IntegralHeight = false;
             _list.TabStop = false;
             _list.Width = 264;
@@ -676,6 +678,28 @@ namespace rNotes
         {
             base.OnOpened(e);
             _list.Focus();
+        }
+
+        /// <summary>
+        /// Points the list at the font now in use, so a reused picker opens on the
+        /// right row instead of wherever the previous selection was left.
+        /// </summary>
+        public void SelectFamily(string current)
+        {
+            int index = -1;
+            for (int i = 0; i < _list.Items.Count; i++)
+            {
+                if (string.Equals((string)_list.Items[i], current, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i;
+                    break;
+                }
+            }
+            if (index >= 0)
+            {
+                _list.SelectedIndex = index;
+                _list.TopIndex = Math.Max(0, index - 3);
+            }
         }
 
         private void DrawItem(object sender, DrawItemEventArgs e)

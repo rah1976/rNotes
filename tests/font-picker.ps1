@@ -129,5 +129,30 @@ Assert ($pill2 -ne $null -and $pill2.Current.Name -eq $cfg["font"]) "the font su
 $p2.CloseMainWindow() | Out-Null
 if (-not $p2.WaitForExit(5000)) { $p2.Kill() }
 
+# ---------------------------------------------------------------- unknown family
+# A font that is no longer installed (or a hand-edited name) must not leave the
+# pill naming a face the editor is not using.
+$cfgText = Get-Content -Raw -LiteralPath $cfgPath
+$cfgText = $cfgText -replace "(?m)^font=.*$", "font=No Such Font Family"
+Set-Content -LiteralPath $cfgPath -Value $cfgText -Encoding ASCII
+
+$p3 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
+$d = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $d) { $p3.Refresh(); if ($p3.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
+Start-Sleep -Milliseconds 900
+$root3 = [System.Windows.Automation.AutomationElement]::FromHandle($p3.MainWindowHandle)
+$all4 = $root3.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$pill3 = $all4 | Where-Object { [int]$_.Current.BoundingRectangle.Width -eq 176 } | Select-Object -First 1
+$shown3 = if ($pill3) { $pill3.Current.Name } else { "" }
+Assert ($shown3.Length -gt 0 -and $shown3 -ne "No Such Font Family") ("an unknown font falls back to a real family on the pill ('" + $shown3 + "')")
+$p3.CloseMainWindow() | Out-Null
+if (-not $p3.WaitForExit(5000)) { $p3.Kill() }
+
+$cfg3 = @{}
+foreach ($line in Get-Content $cfgPath) {
+  if ($line -match "^([^#][^=]*)=(.*)$") { $cfg3[$matches[1].Trim()] = $matches[2].Trim() }
+}
+Assert ($cfg3["font"] -eq $shown3) ("the family actually in use is saved back (" + $cfg3["font"] + ")")
+
 Write-Output ("fails=" + $script:fails)
 exit $script:fails
