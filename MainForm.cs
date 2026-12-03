@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -37,6 +38,7 @@ namespace rNotes
 
         private readonly StatusBarControl _status;
         private readonly Timer _autosave;
+        private readonly Timer _fontSave;
 
         private SettingsForm _settingsForm;
 
@@ -176,6 +178,7 @@ namespace rNotes
             _editor.AccessibleRole = AccessibleRole.Text;
             _editor.Dock = DockStyle.Fill;
             _editor.TextChanged += OnEditorTextChanged;
+            _editor.FontZoomRequested += OnEditorFontZoom;
             _editor.CaretMoved += delegate { UpdateCaretReadout(); _editorHost.Invalidate(); };
             _editor.VScroll += delegate { _editorHost.Invalidate(); };
             _editor.HScroll += delegate { _editorHost.Invalidate(); };
@@ -222,6 +225,12 @@ namespace rNotes
             _autosave.Interval = AutosaveMilliseconds;
             _autosave.Tick += delegate { SaveCurrent(true); };
 
+            // Ctrl+wheel can step several sizes in one gesture; write the settings
+            // once the wheel has stopped instead of once per notch.
+            _fontSave = new Timer();
+            _fontSave.Interval = 700;
+            _fontSave.Tick += delegate { _fontSave.Stop(); _cfg.Save(); };
+
             KeyDown += OnFormKeyDown;
 
             ResumeLayout(false);
@@ -267,6 +276,11 @@ namespace rNotes
                 {
                     _autosave.Stop();
                     _autosave.Dispose();
+                }
+                if (_fontSave != null)
+                {
+                    _fontSave.Stop();
+                    _fontSave.Dispose();
                 }
             }
             base.Dispose(disposing);
@@ -398,14 +412,21 @@ namespace rNotes
 
             MigrateOldReadOnlyGuide();
             SeedFirstRun();
-            // A note that was saved with blank lines or indentation before its first
-            // line would not name itself; trim that off before the files are listed.
-            _store.TrimLeadingWhitespace();
+            // Trim whitespace before every first line, then move each note to the
+            // file name its first line asks for. The map lets a renamed last note
+            // still reopen below.
+            IDictionary<string, string> renames = _store.NormalizeOnStartup();
             SetMessage("");
             // Reopen the note that was open when the app last closed. ResolveLast
             // refuses anything outside this notes folder, so a copied portable
             // folder whose settings still point at the old location opens normally.
-            RefreshList(null, _store.ResolveLast(_cfg.LastNote));
+            string last = _cfg.LastNote;
+            string renamedLast;
+            if (!string.IsNullOrEmpty(last) && renames.TryGetValue(last, out renamedLast))
+            {
+                last = renamedLast;
+            }
+            RefreshList(null, _store.ResolveLast(last));
             if (_list.Items.Count > 0 && _list.SelectedIndex < 0)
             {
                 _list.SelectedIndex = 0;
@@ -814,11 +835,20 @@ namespace rNotes
                     }
                     _store.Write(path, text);
                     // An older guide is called Welcome.md; the first line names the file now.
-                    path = _store.RenameToTitle(path, text);
+                    path = _store.RenameToTitle(path, text, out _);
                 }
                 else
                 {
                     path = _store.CreateUnique(NoteStore.TitleFor(text), text);
+                }
+
+                // If the welcome name is already taken, the file gets a number; the
+                // first line has to carry that number too.
+                string finalTitle = NoteStore.Title(path);
+                if (!string.Equals(finalTitle, NoteStore.TitleFor(text), StringComparison.Ordinal))
+                {
+                    text = NoteStore.ReplaceFirstLine(text, NoteStore.FirstLineWithTitle(text, finalTitle));
+                    _store.Write(path, text);
                 }
             }
             catch (IOException ex)
@@ -964,9 +994,10 @@ namespace rNotes
 
             _renameWarning = null;
             string renamedTo = null;
+            bool numbered = false;
             try
             {
-                renamedTo = _store.RenameToTitle(_currentPath, text);
+                renamedTo = _store.RenameToTitle(_currentPath, text, out numbered);
             }
             catch (IOException ex)
             {
@@ -982,6 +1013,10 @@ namespace rNotes
             {
                 _currentPath = renamedTo;
                 _cfg.LastNote = renamedTo;
+                if (numbered)
+                {
+                    text = ApplyNumberedFirstLine(renamedTo, text);
+                }
                 UpdateTitle();
                 if (refreshList)
                 {
@@ -999,6 +1034,65 @@ namespace rNotes
                 SetMessage(renamed ? "Saved as " + NoteStore.Title(renamedTo) : "Saved " + DateTime.Now.ToString("HH:mm:ss"));
             }
             return true;
+        }
+
+        /// <summary>
+        /// A note that had to take a numbered file name gets a matching first line,
+        /// so the document and its file keep naming each other. The editor is updated
+        /// in place, with the caret and selection shifted by the length the first
+        /// line gained.
+        /// </summary>
+        private string ApplyNumberedFirstLine(string path, string text)
+        {
+            string finalTitle = NoteStore.Title(path);
+            string updated = NoteStore.ReplaceFirstLine(text, NoteStore.FirstLineWithTitle(text, finalTitle));
+            if (string.Equals(updated, text, StringComparison.Ordinal))
+            {
+                return text;
+            }
+
+            try
+            {
+                _store.Write(path, updated);
+            }
+            catch (IOException ex)
+            {
+                _renameWarning = "Saved, but the first line could not be updated: " + ex.Message;
+                return text;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _renameWarning = "Saved, but the first line could not be updated: " + ex.Message;
+                return text;
+            }
+
+            int end = text.IndexOfAny(new[] { '\r', '\n' });
+            int length = end < 0 ? text.Length : end;
+            int newEnd = updated.IndexOfAny(new[] { '\r', '\n' });
+            string newFirst = newEnd < 0 ? updated : updated.Substring(0, newEnd);
+
+            int selectionStart = _editor.SelectionStart;
+            int selectionEnd = selectionStart + _editor.SelectionLength;
+            bool wasLoading = _loading;
+            _loading = true;
+            try
+            {
+                _editor.Select(0, length);
+                _editor.SelectedText = newFirst;
+            }
+            finally
+            {
+                _loading = wasLoading;
+            }
+
+            int delta = newFirst.Length - length;
+            int newStart = selectionStart >= length ? selectionStart + delta : Math.Min(selectionStart, newFirst.Length);
+            int newEndSelection = selectionEnd >= length ? selectionEnd + delta : Math.Min(selectionEnd, newFirst.Length);
+            newStart = Math.Max(0, Math.Min(_editor.TextLength, newStart));
+            newEndSelection = Math.Max(newStart, Math.Min(_editor.TextLength, newEndSelection));
+            _editor.Select(newStart, newEndSelection - newStart);
+            _editor.ReformatNow();
+            return updated;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -1054,10 +1148,39 @@ namespace rNotes
                 _settingsForm.Activate();
                 return;
             }
+
+            // The window is reused and hidden, so WinForms' CenterParent only ran on
+            // its first show. Center it on the main window's current bounds each time.
+            Rectangle owner = Bounds;
+            _settingsForm.StartPosition = FormStartPosition.Manual;
+            _settingsForm.Location = new Point(
+                owner.Left + (owner.Width - _settingsForm.Width) / 2,
+                owner.Top + (owner.Height - _settingsForm.Height) / 2);
             _settingsForm.Show(this);
         }
 
         private void SetEditorFont(string name, float size)
+        {
+            ApplyEditorFont(name, size, true);
+        }
+
+        /// <summary>
+        /// Ctrl+wheel steps through the same sizes the settings window offers and
+        /// leaves the choice in the settings file once the wheel stops.
+        /// </summary>
+        private void OnEditorFontZoom(int direction)
+        {
+            float size = SettingsForm.StepSize(_cfg.FontSize, direction);
+            if (Math.Abs(size - _cfg.FontSize) < 0.001f)
+            {
+                return;
+            }
+
+            ApplyEditorFont(_cfg.FontName, size, false);
+            SetMessage("Font size " + size.ToString("0.#", CultureInfo.InvariantCulture));
+        }
+
+        private void ApplyEditorFont(string name, float size, bool save)
         {
             _cfg.FontSize = size;
 
@@ -1077,7 +1200,15 @@ namespace rNotes
             // uninstalled, a broken name); the settings follow the font that is
             // really on screen.
             _cfg.FontName = _editor.BaseFont.Name;
-            _cfg.Save();
+            _fontSave.Stop();
+            if (save)
+            {
+                _cfg.Save();
+            }
+            else
+            {
+                _fontSave.Start();
+            }
             if (_settingsForm != null)
             {
                 _settingsForm.SetValues(_cfg.FontName, size);

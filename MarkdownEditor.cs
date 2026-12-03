@@ -30,6 +30,9 @@ namespace rNotes
 
         public event EventHandler CaretMoved;
 
+        /// <summary>+1 for a wheel notch up, -1 for a notch down, with Ctrl held.</summary>
+        public event Action<int> FontZoomRequested;
+
         public MarkdownEditor()
         {
             BorderStyle = BorderStyle.None;
@@ -156,6 +159,25 @@ namespace rNotes
             {
                 h(this, EventArgs.Empty);
             }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if ((ModifierKeys & Keys.Control) == Keys.Control)
+            {
+                Action<int> h = FontZoomRequested;
+                if (h != null)
+                {
+                    h(e.Delta > 0 ? 1 : -1);
+                }
+                var handled = e as HandledMouseEventArgs;
+                if (handled != null)
+                {
+                    handled.Handled = true;
+                }
+                return;
+            }
+            base.OnMouseWheel(e);
         }
 
         private void OnIdleTick(object sender, EventArgs e)

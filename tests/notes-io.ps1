@@ -96,8 +96,8 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 $notesDir = Join-Path $WorkDir "notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
-Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "ORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $notesDir "Note 02.md") -Value "ORIGINAL-TWO`r`n`r`nbody two`r`n" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "Note 01`r`n`r`nORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $notesDir "Note 02.md") -Value "Note 02`r`n`r`nORIGINAL-TWO`r`n`r`nbody two`r`n" -Encoding UTF8
 if (Test-Path (Join-Path $WorkDir "rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rnotes.cfg") -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 $note1 = Join-Path $notesDir "Note 01.md"

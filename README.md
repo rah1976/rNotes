@@ -12,11 +12,17 @@ the left, the editor on the right.
   `Groceries.md`, and the file is renamed the next time the note is saved when the
   first line changes. A leading `#` heading mark is dropped, characters Windows
   forbids become spaces, a first line with no usable name leaves the file alone, and
-  a name another note already uses becomes `Name 2.md`. A new note starts life named
+  a name another note already uses becomes `Name 2.md`. When a note has to take a
+  numbered name, its first line is updated to carry the same number (`Groceries 2`),
+  so the document and its file keep naming each other. A new note starts life named
   `New Note - <guid>` until its first line gives it a name.
-- **Leading whitespace is trimmed on startup**: every note is read when the app
-  opens, and whitespace before its first line (blank lines, indentation) is removed
-  so the first line is the text that names the note.
+- **Startup scan**: every note is read when the app opens; whitespace before its
+  first line (blank lines, indentation) is removed, and the file is renamed to the
+  name its first line asks for. A note already carrying its title's name is left
+  alone, and a note that cannot be read or rewritten is skipped.
+- **Long titles stop at 250 characters**: the whole file name, including `.md` and
+  any ` 2` suffix, is capped at 250 characters, both on the startup scan and when a
+  save follows a long first line.
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
   When the notes outgrow the panel the scrollbar is dark like the rest of the window.
 - **Reopens where you left off**: the note that was open when the app closed is the
@@ -34,7 +40,11 @@ the left, the editor on the right.
   immediately when you switch notes, press `Ctrl+S` or close the window.
 - **Settings window** behind the gear: pick an installed font family and size from
   dark lists; the choice applies to the editor immediately and is remembered
-  between runs.
+  between runs. The window opens centred on the main window, even after being
+  hidden and shown again.
+- **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
+  wheel down to the previous one; the choice is written to `rnotes.cfg` when the
+  wheel stops.
 - **Welcome guide**: seeded on first run as `Welcome to rNotes.md` with an example of
   every markdown feature and the characters needed to write it; the book button
   brings it back when you want it again.
@@ -67,6 +77,7 @@ note.
 | `Ctrl+N` | New note |
 | `Ctrl+F` | Focus the search box |
 | `Ctrl+S` | Save now |
+| `Ctrl`+wheel | Larger (`up`) or smaller (`down`) editor font |
 | `Enter` in search | Open the match, or create a note |
 | `Esc` in search | Clear the filter |
 | `Enter` in the list | Move focus into the editor |
@@ -104,6 +115,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/restore.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/menus.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/trim.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/close-guard.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/zoom-center.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/long-name.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -135,6 +148,10 @@ startup scan strips blank lines and indentation before every note's first line,
 leaves the rest of each body alone, does not rewrite an already-clean note, and
 leaves no temporary files behind. `close-guard.ps1` locks a
 note, types, closes the window and checks that the warning appears, that declining
-keeps the window and its text, and that the edit saves once the lock is gone. All
-eleven run against a copy of the exe in `%TEMP%\...` so your own notes are never
-touched.
+keeps the window and its text, and that the edit saves once the lock is gone.
+`zoom-center.ps1` checks that Ctrl+wheel steps the saved size up and down and that
+the settings window's centre matches the main window's centre on repeated opens.
+`long-name.ps1` gives a note a 300-character first line and checks that the startup
+scan and an autosave both produce a 250-character file name without truncating the
+note text. All thirteen run against a copy of the exe in `%TEMP%\...` so your own
+notes are never touched.

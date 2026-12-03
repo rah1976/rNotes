@@ -161,6 +161,8 @@ Start-Sleep -Milliseconds 300
 Start-Sleep -Milliseconds 900
 $taken2 = Join-Path $notes "Taken 2.md"
 Assert (Test-Path $taken2) "a name that is taken gets a number instead of overwriting the other note"
+$taken2Text = Get-Content -Raw -LiteralPath $taken2
+Assert ($taken2Text -match "^Taken 2(`r`n|`n|`r)") "the numbered file's first line carries the number"
 Assert (Test-Path (Join-Path $notes "Taken.md")) "the note that owned the name is still there"
 Assert ((Get-Content -Raw -LiteralPath (Join-Path $notes "Taken.md")) -match "belongs to Taken") "the other note keeps its text"
 Assert (-not (Test-Path (Join-Path $notes "Beta.md"))) "the renamed note left its old file"

@@ -175,9 +175,13 @@ $p3 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $d) { $p3.Refresh(); if ($p3.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
 Start-Sleep -Milliseconds 800
-$attrs = (Get-Item $legacy).Attributes
+# The startup scan may also move the unlocked guide to the name its first line asks for.
+$renamedLegacy = Join-Path $notes "Hand edited.md"
+$actual = $legacy
+if (Test-Path $renamedLegacy) { $actual = $renamedLegacy }
+$attrs = (Get-Item $actual).Attributes
 Assert (($attrs -band [IO.FileAttributes]::ReadOnly) -eq 0) "a read-only guide from an older build is unlocked at startup"
-Assert ((Get-Content -Raw -LiteralPath $legacy) -match "Hand edited") "unlocking does not rewrite the note"
+Assert ((Get-Content -Raw -LiteralPath $actual) -match "Hand edited") "unlocking does not rewrite the note"
 $p3.CloseMainWindow() | Out-Null
 if (-not $p3.WaitForExit(5000)) { $p3.Kill() }
 

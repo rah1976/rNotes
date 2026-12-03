@@ -14,7 +14,7 @@ namespace rNotes
     /// </summary>
     internal sealed class SettingsForm : Form
     {
-        private static readonly float[] Sizes =
+        internal static readonly float[] Sizes =
         {
             8f, 9f, 9.5f, 10f, 10.5f, 11f, 11.5f, 12f, 13f, 14f, 15f, 16f,
             18f, 20f, 22f, 24f, 28f, 32f, 36f, 42f, 48f, 60f, 72f
@@ -50,7 +50,7 @@ namespace rNotes
             MinimizeBox = false;
             ShowInTaskbar = false;
             ShowIcon = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
 
             var fontLabel = new Label();
@@ -153,6 +153,35 @@ namespace rNotes
             {
                 _updating = false;
             }
+        }
+
+        /// <summary>
+        /// The next or previous size in the same list the settings window shows.
+        /// A size that is not in the list (a hand-edited settings file) steps to the
+        /// nearest entry in the asked-for direction.
+        /// </summary>
+        internal static float StepSize(float current, int direction)
+        {
+            if (direction > 0)
+            {
+                for (int i = 0; i < Sizes.Length; i++)
+                {
+                    if (Sizes[i] > current + 0.001f)
+                    {
+                        return Sizes[i];
+                    }
+                }
+                return Sizes[Sizes.Length - 1];
+            }
+
+            for (int i = Sizes.Length - 1; i >= 0; i--)
+            {
+                if (Sizes[i] < current - 0.001f)
+                {
+                    return Sizes[i];
+                }
+            }
+            return Sizes[0];
         }
 
         private static int IndexOf(ListBox list, string text)

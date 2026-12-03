@@ -63,16 +63,24 @@ Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $blank = Join-Path $notes "Blanks.md"
+$blankNew = Join-Path $notes "Blanks ahead.md"
 $indented = Join-Path $notes "Indented.md"
 $clean = Join-Path $notes "Clean.md"
 $onlyWhitespace = Join-Path $notes "Only whitespace.md"
 $inMiddle = Join-Path $notes "Middle.md"
+$middleNew = Join-Path $notes "Middle name.md"
+$dupOne = Join-Path $notes "Dup One.md"
+$dupTwo = Join-Path $notes "Dup Two.md"
+$shared = Join-Path $notes "Shared.md"
+$shared2 = Join-Path $notes "Shared 2.md"
 
 [System.IO.File]::WriteAllText($blank, "`r`n`r`n  Blanks ahead`r`n`r`nbody before`r`nkeep this`r`n", $utf8)
 [System.IO.File]::WriteAllText($indented, "   # Indented`r`nbody indented`r`n", $utf8)
 [System.IO.File]::WriteAllText($clean, "Clean`r`n=====`r`n`r`nbody clean`r`n", $utf8)
 [System.IO.File]::WriteAllText($onlyWhitespace, "   `r`n`t`r`n", $utf8)
 [System.IO.File]::WriteAllText($inMiddle, "   Middle name`r`n`r`n  body keeps its indent`r`n", $utf8)
+[System.IO.File]::WriteAllText($dupOne, "Shared`r`n`r`nfirst duplicate`r`n", $utf8)
+[System.IO.File]::WriteAllText($dupTwo, "Shared`r`n`r`nsecond duplicate`r`n", $utf8)
 $cleanStamp = (Get-Item $clean).LastWriteTimeUtc
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
@@ -82,8 +90,10 @@ if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
 Start-Sleep -Milliseconds 1000
 [TR]::Activate($p.MainWindowHandle)
 
-# ---------------------------------------------------------------- trimmed
-$blankText = [System.IO.File]::ReadAllText($blank)
+# ---------------------------------------------------------------- trimmed + renamed
+Assert (-not (Test-Path $blank)) "the trimmed note left its old file name"
+Assert (Test-Path $blankNew) "the trimmed note moved to the file named by its first line"
+$blankText = [System.IO.File]::ReadAllText($blankNew)
 Assert ($blankText.StartsWith("Blanks ahead")) ("leading blank lines are trimmed (" + ($blankText.Substring(0, [Math]::Min(12, $blankText.Length)) -replace "`r|`n", "\n") + ")")
 Assert ($blankText -match "(?s)body before`r`nkeep this`r`n$") "the body after the first line is untouched"
 Assert ($blankText.EndsWith("keep this`r`n")) "trailing whitespace is not part of the trim"
@@ -91,17 +101,29 @@ Assert ($blankText.EndsWith("keep this`r`n")) "trailing whitespace is not part o
 $indentedText = [System.IO.File]::ReadAllText($indented)
 Assert ($indentedText.StartsWith("# Indented")) ("indentation before the first line is trimmed (" + $indentedText.Substring(0, [Math]::Min(10, $indentedText.Length)) + ")")
 Assert ($indentedText -match "body indented`r`n$") "the rest of the indented note is untouched"
+Assert (Test-Path $indented) "a heading mark does not rename the file ('# Indented' is Indented.md)"
 
-$middleText = [System.IO.File]::ReadAllText($inMiddle)
+Assert (-not (Test-Path $inMiddle)) "the note whose first line differs left its old file name"
+Assert (Test-Path $middleNew) "the startup scan renames a note to its first line"
+$middleText = [System.IO.File]::ReadAllText($middleNew)
 Assert ($middleText.StartsWith("Middle name")) "the first line starts at column one"
 Assert ($middleText -match "  body keeps its indent") "indentation later in the note is left alone"
 
 $onlyText = [System.IO.File]::ReadAllText($onlyWhitespace)
 Assert ($onlyText.Length -eq 0) ("a whitespace-only note becomes empty (" + $onlyText.Length + " chars)")
+Assert (Test-Path $onlyWhitespace) "a note with no usable first line keeps its file name"
 
 $cleanText = [System.IO.File]::ReadAllText($clean)
 Assert ($cleanText -eq "Clean`r`n=====`r`n`r`nbody clean`r`n") "a note without leading whitespace is unchanged"
 Assert ((Get-Item $clean).LastWriteTimeUtc -eq $cleanStamp) "an unchanged note is not rewritten"
+
+# Two notes with the same first line: one takes the plain name, the other is
+# numbered and its first line is updated to carry the same number.
+Assert (-not (Test-Path $dupOne) -and -not (Test-Path $dupTwo)) "both duplicate files left their old names"
+Assert (Test-Path $shared) "one duplicate takes the plain name"
+Assert (Test-Path $shared2) "the other duplicate gets the next numbered name"
+$shared2Text = [System.IO.File]::ReadAllText($shared2)
+Assert ($shared2Text -match "^Shared 2`r`n") "the numbered duplicate's first line carries the number"
 
 $leftovers = @(Get-ChildItem $notes -Filter "*.tmp") + @(Get-ChildItem $notes -Filter "*.bak")
 Assert ($leftovers.Count -eq 0) ("no temporary or backup files are left behind (" + $leftovers.Count + ")")

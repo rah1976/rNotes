@@ -28,6 +28,10 @@ namespace rNotes
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly char[] LineBreaks = { '\r', '\n' };
 
+        /// <summary>Windows allows 255 characters in one file name; the notes stop short of it.</summary>
+        public const int MaxFileNameLength = 250;
+        private const int MaxTitleLength = MaxFileNameLength - 3; // ".md"
+
         /// <summary>The guide's first line, which is also the name of its file.</summary>
         public const string WelcomeTitle = "Welcome to rNotes";
 
@@ -69,12 +73,15 @@ namespace rNotes
         }
 
         /// <summary>
-        /// Strips whitespace at the very start of every note, so a file that begins
-        /// with blank lines or indentation still opens on the line that names it.
+        /// The startup pass over the notes folder: whitespace before each first line
+        /// is trimmed, then every file is moved to the name its first line asks for.
+        /// The returned map takes the path a note had to the path it now has, so the
+        /// last note recorded in the settings still reopens after its file is renamed.
         /// A note that cannot be read or rewritten is skipped and left as it was.
         /// </summary>
-        public int TrimLeadingWhitespace()
+        public IDictionary<string, string> NormalizeOnStartup()
         {
+            var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             IList<string> paths;
             try
             {
@@ -82,14 +89,14 @@ namespace rNotes
             }
             catch (IOException)
             {
-                return 0;
+                return renames;
             }
             catch (UnauthorizedAccessException)
             {
-                return 0;
+                return renames;
             }
 
-            int changed = 0;
+            var pending = new List<StartupNote>();
             foreach (string path in paths)
             {
                 try
@@ -99,7 +106,123 @@ namespace rNotes
                     if (!string.Equals(text, trimmed, StringComparison.Ordinal))
                     {
                         Write(path, trimmed);
-                        changed++;
+                        text = trimmed;
+                    }
+
+                    string title = TitleFor(text);
+                    if (title.Length == 0)
+                    {
+                        continue;
+                    }
+                    if (string.Equals(Path.GetFileNameWithoutExtension(path), title, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    pending.Add(new StartupNote(path, text, title));
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
+            // Rename the notes whose target name is free first: a note can then take
+            // the name another note is leaving, instead of being numbered against a
+            // file that is about to move away.
+            bool moved = true;
+            while (moved && pending.Count > 0)
+            {
+                moved = false;
+                var blocked = new List<StartupNote>();
+                foreach (StartupNote note in pending)
+                {
+                    string target = Path.Combine(Folder, note.Title + ".md");
+                    if (File.Exists(target) && !string.Equals(target, note.Path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        blocked.Add(note);
+                        continue;
+                    }
+                    if (TryRename(note, target, renames))
+                    {
+                        moved = true;
+                    }
+                    else
+                    {
+                        blocked.Add(note);
+                    }
+                }
+                pending = blocked;
+            }
+
+            // What is left is a duplicate or a rename cycle. Give each note the first
+            // free numbered name, and let its first line carry that number too.
+            foreach (StartupNote note in pending)
+            {
+                try
+                {
+                    string target = FreePath(note.Title, note.Path);
+                    TryRename(note, target, renames);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
+            return renames;
+        }
+
+        private sealed class StartupNote
+        {
+            public readonly string Path;
+            public readonly string Text;
+            public readonly string Title;
+
+            public StartupNote(string path, string text, string title)
+            {
+                Path = path;
+                Text = text;
+                Title = title;
+            }
+        }
+
+        /// <summary>
+        /// Moves one note to the target name. A target that had to take a number gets
+        /// a matching first line, so the note keeps naming itself after the move.
+        /// </summary>
+        private bool TryRename(StartupNote note, string target, IDictionary<string, string> renames)
+        {
+            string finalTitle = Title(target);
+            bool numbered = !string.Equals(finalTitle, note.Title, StringComparison.Ordinal);
+            if (!string.Equals(target, note.Path, StringComparison.Ordinal))
+            {
+                try
+                {
+                    File.Move(note.Path, target);
+                }
+                catch (IOException)
+                {
+                    return false;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return false;
+                }
+                renames[note.Path] = target;
+            }
+
+            if (numbered)
+            {
+                try
+                {
+                    string updated = ReplaceFirstLine(note.Text, FirstLineWithTitle(note.Text, finalTitle));
+                    if (!string.Equals(updated, note.Text, StringComparison.Ordinal))
+                    {
+                        Write(target, updated);
                     }
                 }
                 catch (IOException)
@@ -109,7 +232,7 @@ namespace rNotes
                 {
                 }
             }
-            return changed;
+            return true;
         }
 
         /// <summary>The text before the first line break, trimmed.</summary>
@@ -121,6 +244,40 @@ namespace rNotes
             }
             int end = text.IndexOfAny(LineBreaks);
             return (end < 0 ? text : text.Substring(0, end)).Trim();
+        }
+
+        /// <summary>
+        /// The first line a note should carry when its file had to take a different
+        /// name. A heading mark is kept, so "# Ideas" becomes "# Ideas 2".
+        /// </summary>
+        public static string FirstLineWithTitle(string text, string title)
+        {
+            string line = FirstLine(text);
+            int hashes = 0;
+            while (hashes < line.Length && hashes < 6 && line[hashes] == '#')
+            {
+                hashes++;
+            }
+            if (hashes > 0 && hashes < line.Length && (line[hashes] == ' ' || line[hashes] == '\t'))
+            {
+                return line.Substring(0, hashes + 1) + title;
+            }
+            return title;
+        }
+
+        /// <summary>Replaces the text before the first line break, keeping the break and the body.</summary>
+        public static string ReplaceFirstLine(string text, string firstLine)
+        {
+            if (text == null)
+            {
+                return firstLine ?? "";
+            }
+            int end = text.IndexOfAny(LineBreaks);
+            if (end < 0)
+            {
+                return firstLine ?? "";
+            }
+            return (firstLine ?? "") + text.Substring(end);
         }
 
         /// <summary>
@@ -159,8 +316,9 @@ namespace rNotes
         /// name, when the name already matches, or when the name belongs to another
         /// note and this one already carries the numbered variant.
         /// </summary>
-        public string RenameToTitle(string path, string text)
+        public string RenameToTitle(string path, string text, out bool numbered)
         {
+            numbered = false;
             string title = TitleFor(text);
             if (title.Length == 0)
             {
@@ -173,6 +331,7 @@ namespace rNotes
 
             EnsureFolder();
             string target = FreePath(title, path);
+            numbered = !string.Equals(Title(target), title, StringComparison.Ordinal);
             if (string.Equals(target, path, StringComparison.Ordinal))
             {
                 // The name another note owns, and this one already carries the number.
@@ -198,9 +357,30 @@ namespace rNotes
                 {
                     return path;
                 }
-                candidate = title + " " + n;
+                candidate = WithSuffix(title, " " + n);
             }
-            return Path.Combine(Folder, title + " " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".md");
+            return Path.Combine(Folder, WithSuffix(title, " " + Guid.NewGuid().ToString("N").Substring(0, 8)) + ".md");
+        }
+
+        /// <summary>
+        /// Adds a numbered suffix while keeping the whole file name within the
+        /// 250-character limit, trimming the title rather than the number.
+        /// </summary>
+        private static string WithSuffix(string title, string suffix)
+        {
+            int max = MaxFileNameLength - 3 - suffix.Length;
+            if (max < 1)
+            {
+                max = 1;
+            }
+            string trimmed = title.Length > max
+                ? title.Substring(0, max).TrimEnd(' ', '.')
+                : title;
+            if (trimmed.Length == 0)
+            {
+                trimmed = "Untitled";
+            }
+            return trimmed + suffix;
         }
 
         public string CreateUnique(string name, string contents)
@@ -216,7 +396,7 @@ namespace rNotes
             int n = 2;
             while (File.Exists(path))
             {
-                path = Path.Combine(Folder, title + " " + n + ".md");
+                path = Path.Combine(Folder, WithSuffix(title, " " + n) + ".md");
                 n++;
             }
 
@@ -413,9 +593,9 @@ namespace rNotes
             {
                 cleaned = cleaned.Replace("  ", " ");
             }
-            if (cleaned.Length > 70)
+            if (cleaned.Length > MaxTitleLength)
             {
-                cleaned = cleaned.Substring(0, 70).Trim();
+                cleaned = cleaned.Substring(0, MaxTitleLength).TrimEnd(' ', '.');
             }
             return cleaned;
         }
@@ -479,7 +659,8 @@ namespace rNotes
                 "  this guide back if you remove it\r\n" +
                 "- The gear button opens the settings window, where you pick the font and size\r\n" +
                 "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
-                "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n";
+                "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n" +
+                "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n";
         }
     }
 }
