@@ -27,6 +27,7 @@ namespace rNotes
         private readonly IconButton _btnNew;
         private readonly IconButton _btnSearch;
         private readonly IconButton _btnDelete;
+        private readonly IconButton _btnWelcome;
         private readonly ToolTip _tips;
 
         private readonly Panel _editorPane;
@@ -43,6 +44,7 @@ namespace rNotes
         private string _currentPath;
         private bool _loading;
         private bool _dirty;
+        private int _wordCount;
         private string _message = "";
 
         public MainForm()
@@ -136,14 +138,22 @@ namespace rNotes
             _btnDelete.Location = new Point(68, 6);
             _btnDelete.Click += delegate { DeleteNote(); };
 
+            _btnWelcome = new IconButton(IconKind.Welcome);
+            _btnWelcome.AccessibleName = "Welcome note";
+            _btnWelcome.AccessibleRole = AccessibleRole.PushButton;
+            _btnWelcome.Location = new Point(98, 6);
+            _btnWelcome.Click += delegate { ShowWelcomeNote(); };
+
             _tips = new ToolTip();
             _tips.SetToolTip(_btnNew, "New note (Ctrl+N)");
             _tips.SetToolTip(_btnSearch, "Search notes (Ctrl+F)");
             _tips.SetToolTip(_btnDelete, "Delete note");
+            _tips.SetToolTip(_btnWelcome, "Open the welcome note (recreates it if deleted)");
 
             _toolbar.Controls.Add(_btnNew);
             _toolbar.Controls.Add(_btnSearch);
             _toolbar.Controls.Add(_btnDelete);
+            _toolbar.Controls.Add(_btnWelcome);
 
             _side = new Panel();
             _side.Dock = DockStyle.Fill;
@@ -401,20 +411,7 @@ namespace rNotes
                 return;
             }
 
-            const string welcome =
-                "Welcome to rNotes\r\n" +
-                "=================\r\n" +
-                "\r\n" +
-                "Every note here is a plain **Markdown** file in the notes folder next to the program,\r\n" +
-                "so you can edit them in any editor and back them up by copying the folder.\r\n" +
-                "\r\n" +
-                "- Use the + button for a new note\r\n" +
-                "- The box above the list filters notes as you type, and Enter creates one if nothing matches\r\n" +
-                "- Changes save automatically ten seconds after you stop typing\r\n" +
-                "- Pick a font and size with the controls above the editor\r\n" +
-                "\r\n" +
-                "Press Ctrl+N for a new note, Ctrl+F to search, Ctrl+S to save right away.\r\n";
-            _store.CreateUnique("Welcome", welcome);
+            _store.CreateUnique("Welcome", NoteStore.WelcomeText());
         }
 
         private void RefreshList(string filter, string selectPath)
@@ -543,7 +540,7 @@ namespace rNotes
             _cfg.LastNote = path;
 
             ShowEmptyState(false);
-            UpdateCaretReadout();
+            RefreshWordCount();
             Text = "rNotes - " + NoteStore.Title(path);
             SetMessage("");
             UpdateCountReadout();
@@ -613,7 +610,7 @@ namespace rNotes
                 _editor.ClearUndo();
                 Text = "rNotes";
                 ShowEmptyState(true);
-                UpdateCaretReadout();
+                RefreshWordCount();
             }
 
             RefreshList(_search.Query, _currentPath);
@@ -624,6 +621,38 @@ namespace rNotes
                 _list.Focus();
             }
             SetMessage("Deleted " + item.Title);
+        }
+
+        private void ShowWelcomeNote()
+        {
+            string path = Path.Combine(_store.Folder, "Welcome.md");
+            bool created = false;
+            if (!File.Exists(path))
+            {
+                try
+                {
+                    path = _store.CreateUnique("Welcome", null);
+                    _store.Write(path, NoteStore.WelcomeText());
+                    created = true;
+                }
+                catch (IOException ex)
+                {
+                    SetMessage("Could not create the welcome note: " + ex.Message);
+                    return;
+                }
+            }
+
+            _search.Clear();
+            RefreshList(null, path);
+            int index = IndexOfPath(path);
+            if (index >= 0)
+            {
+                _list.SelectedIndex = index;
+            }
+            OpenNote(path);
+            _editor.Focus();
+            _editor.SelectionStart = 0;
+            SetMessage(created ? "Welcome note created" : "Welcome note reopened");
         }
 
         private void OnSearchSubmit(object sender, EventArgs e)
@@ -667,6 +696,7 @@ namespace rNotes
             _autosave.Stop();
             _autosave.Start();
             _editorHost.Invalidate();
+            RefreshWordCount();
             SetMessage("Unsaved changes");
         }
 
@@ -821,7 +851,49 @@ namespace rNotes
                 first = 0;
             }
             int column = index - first + 1;
-            _status.RightText = line + ":" + column + "      v" + AppInfo.ShortVersion;
+            string words = _wordCount == 1 ? "1 word" : _wordCount + " words";
+            _status.RightText = line + ":" + column + "   ·   " + words + "      v" + AppInfo.ShortVersion;
+        }
+
+        private void RefreshWordCount()
+        {
+            _wordCount = _currentPath == null ? 0 : CountWords(_editor.Text);
+            UpdateCaretReadout();
+        }
+
+        /// <summary>Words are runs of non-space text that contain at least one letter or digit,
+        /// so markdown furniture such as "===" or "---" is not counted.</summary>
+        private static int CountWords(string text)
+        {
+            int words = 0;
+            bool inWord = false;
+            bool hasLetter = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (char.IsWhiteSpace(c))
+                {
+                    if (inWord && hasLetter)
+                    {
+                        words++;
+                    }
+                    inWord = false;
+                    hasLetter = false;
+                }
+                else
+                {
+                    inWord = true;
+                    if (char.IsLetterOrDigit(c))
+                    {
+                        hasLetter = true;
+                    }
+                }
+            }
+            if (inWord && hasLetter)
+            {
+                words++;
+            }
+            return words;
         }
 
         private void UpdateCountReadout()

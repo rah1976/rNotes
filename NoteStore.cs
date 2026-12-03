@@ -117,5 +117,61 @@ namespace rNotes
             string t = title ?? "Untitled";
             return t + "\r\n" + new string('=', Math.Max(3, t.Length)) + "\r\n\r\n";
         }
+
+        /// <summary>
+        /// The sample note: every markdown feature the editor colours, each with the
+        /// characters needed to write it. Also served by the toolbar's book button.
+        /// </summary>
+        public static string WelcomeText()
+        {
+            return
+                "Welcome to rNotes\r\n" +
+                "=================\r\n" +
+                "\r\n" +
+                "rNotes keeps every note as a plain **Markdown** file in the `notes` folder next to\r\n" +
+                "the program. Formatting is just characters, and the editor colours them as you\r\n" +
+                "type - the file on disk stays plain text.\r\n" +
+                "\r\n" +
+                "How to format\r\n" +
+                "-------------\r\n" +
+                "\r\n" +
+                "- **Bold** - put two asterisks around the words\r\n" +
+                "- *Italic* - put one asterisk around the word\r\n" +
+                "- `Inline code` - wrap it in backticks\r\n" +
+                "- [A link](https://daringfireball.net/projects/markdown/) - square brackets for the text, then the address\r\n" +
+                "- A bullet - start the line with a dash and a space\r\n" +
+                "1. A numbered step - start the line with a number and a dot\r\n" +
+                "> A quote - start the line with a greater-than sign\r\n" +
+                "\r\n" +
+                "Headings\r\n" +
+                "--------\r\n" +
+                "\r\n" +
+                "A row of equals signs under a line makes the note title, and a row of dashes\r\n" +
+                "makes a section heading. Hash marks work too - one to six, then a space:\r\n" +
+                "\r\n" +
+                "# Heading one\r\n" +
+                "## Heading two\r\n" +
+                "### Heading three\r\n" +
+                "\r\n" +
+                "Code blocks\r\n" +
+                "-----------\r\n" +
+                "\r\n" +
+                "Fence a block with three backticks and the editor tints it:\r\n" +
+                "\r\n" +
+                "```\r\n" +
+                "dotnet build rNotes.sln -c Release\r\n" +
+                "```\r\n" +
+                "\r\n" +
+                "Getting around\r\n" +
+                "--------------\r\n" +
+                "\r\n" +
+                "- The box above the list filters notes as you type - Enter opens the match, or\r\n" +
+                "  creates a new note when nothing matches\r\n" +
+                "- The + button starts a note, the bin deletes one, and the book button brings\r\n" +
+                "  this guide back if you remove it\r\n" +
+                "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
+                "- Pick a font and size with the controls above the editor\r\n" +
+                "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n";
+        }
     }
 }

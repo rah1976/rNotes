@@ -11,7 +11,8 @@ namespace rNotes
     {
         NewNote,
         Search,
-        Delete
+        Delete,
+        Welcome
     }
 
     /// <summary>A flat toolbar button that paints its own glyph.</summary>
@@ -97,6 +98,19 @@ namespace rNotes
                     case IconKind.Search:
                         g.DrawEllipse(pen, cx - 6f, cy - 6.5f, 8.5f, 8.5f);
                         g.DrawLine(pen, cx + 2.2f, cy + 2.2f, cx + 6f, cy + 6f);
+                        break;
+
+                    case IconKind.Welcome:
+                        // a small open book: two covers either side of the spine
+                        g.DrawLine(pen, cx, cy - 4.5f, cx, cy + 5f);
+                        g.DrawLine(pen, cx - 6.5f, cy - 3.5f, cx - 6.5f, cy + 5.5f);
+                        g.DrawLine(pen, cx + 6.5f, cy - 3.5f, cx + 6.5f, cy + 5.5f);
+                        g.DrawLine(pen, cx - 6.5f, cy - 3.5f, cx - 0.6f, cy - 5.2f);
+                        g.DrawLine(pen, cx + 6.5f, cy - 3.5f, cx + 0.6f, cy - 5.2f);
+                        g.DrawLine(pen, cx - 6.5f, cy + 5.5f, cx - 0.6f, cy + 4f);
+                        g.DrawLine(pen, cx + 6.5f, cy + 5.5f, cx + 0.6f, cy + 4f);
+                        g.DrawLine(pen, cx - 4.5f, cy - 1.5f, cx - 1.6f, cy - 2.2f);
+                        g.DrawLine(pen, cx + 4.5f, cy - 1.5f, cx + 1.6f, cy - 2.2f);
                         break;
 
                     case IconKind.Delete:
@@ -439,6 +453,7 @@ namespace rNotes
                 if (_left != value)
                 {
                     _left = value ?? "";
+                    Text = AccessibleText;
                     Invalidate();
                 }
             }
@@ -452,6 +467,7 @@ namespace rNotes
                 if (_right != value)
                 {
                     _right = value ?? "";
+                    Text = AccessibleText;
                     Invalidate();
                 }
             }
@@ -465,6 +481,41 @@ namespace rNotes
             BackColor = Theme.Bar;
             Font = new Font("Segoe UI", 8.75f);
             TabStop = false;
+            AccessibleRole = AccessibleRole.StatusBar;
+        }
+
+        internal string AccessibleText
+        {
+            get
+            {
+                if (_left.Length == 0)
+                {
+                    return _right;
+                }
+                if (_right.Length == 0)
+                {
+                    return _left;
+                }
+                return _left + ", " + _right;
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new StatusBarAccessible(this);
+        }
+
+        private sealed class StatusBarAccessible : ControlAccessibleObject
+        {
+            public StatusBarAccessible(StatusBarControl owner)
+                : base(owner)
+            {
+            }
+
+            public override string Name
+            {
+                get { return ((StatusBarControl)Owner).AccessibleText; }
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)

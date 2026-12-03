@@ -9,7 +9,8 @@ right.
 ## Features
 
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
-- **Toolbar**: new note (`+`), focus search, delete note (asks first).
+- **Toolbar**: new note (`+`), focus search, delete note (asks first), and a book
+  button that opens the welcome guide (recreating it if it was deleted).
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
@@ -18,7 +19,11 @@ right.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
 - **Font and size pickers** above the editor, remembered between runs.
-- **Current line marker**: a thin orange tick in the editor gutter.
+- **Welcome guide**: seeded on first run with an example of every markdown
+  feature and the characters needed to write it; the book button brings it back
+  when you want it again.
+- **Current line marker**: a thin orange tick in the editor gutter, with the
+  caret position and a live word count in the status bar.
 - **Resizable window** that remembers its size, position, maximised state and
   sidebar width in `rnotes.cfg`.
 
@@ -71,11 +76,14 @@ write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures):
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui-smoke.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/font-picker.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/welcome.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
 filtering, deletion, the empty state, Ctrl+S, search-to-create, window resizing
 and the restored size. `font-picker.ps1` measures that the font popup opens
 without freezing the UI, then checks the chosen font in the settings file, on the
-pill and after a restart. Both run against a copy of the exe in `%TEMP%\...` so
-your own notes are never touched.
+pill and after a restart. `welcome.ps1` checks the seeded guide, its markdown
+samples, the word count in the status bar, and that deleting it and pressing the
+book button brings it back. All three run against a copy of the exe in
+`%TEMP%\...` so your own notes are never touched.
