@@ -9,6 +9,7 @@ right.
 ## Features
 
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
+  When the notes outgrow the panel the scrollbar is dark like the rest of the window.
 - **Toolbar**: new note (`+`), focus search, delete note (asks first), and a book
   button that opens the welcome guide (recreating it if it was deleted).
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
@@ -39,7 +40,10 @@ notes\          your notes as .md files
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
-`rnotes.cfg` only resets window size and font preferences.
+`rnotes.cfg` only resets window size and font preferences. If the `notes` folder
+is removed while the app is running it is recreated on the next note; saves go
+through a temporary file and a replace, so an interrupted save cannot truncate a
+note.
 
 ## Keyboard
 
@@ -78,6 +82,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui-smoke.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/font-picker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/welcome.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/hover.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/scrollbar.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/notes-io.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -89,5 +95,10 @@ samples, the word count in the status bar, and that deleting it and pressing the
 book button brings it back. `hover.ps1` sweeps the mouse down the note list and
 checks that the selection bar keeps its orange, only the row under the cursor is
 tinted, the rows it left are back to the window colour, and the strip under the
-last note stays background. All four run against a copy of the exe in
-`%TEMP%\...` so your own notes are never touched.
+last note stays background. `scrollbar.ps1` gives the list 40 notes and measures
+that the scrollbar it draws is dark. `notes-io.ps1` checks the storage edge
+cases: a note that cannot be read never takes over the editor, typing then saving
+leaves the other note alone, no `.tmp` files are left behind, and deleting the
+notes folder under the running app neither raises an error dialog nor stops new
+notes from being created. All six run against a copy of the exe in `%TEMP%\...`
+so your own notes are never touched.

@@ -35,8 +35,22 @@ namespace rNotes
             Directory.CreateDirectory(folder);
         }
 
+        /// <summary>
+        /// The notes folder can vanish under a running app - deleted in Explorer, moved
+        /// by a sync tool - and every later call would throw. Recreating it on demand
+        /// keeps the app usable and the notes beside the exe, where they belong.
+        /// </summary>
+        private void EnsureFolder()
+        {
+            if (!Directory.Exists(Folder))
+            {
+                Directory.CreateDirectory(Folder);
+            }
+        }
+
         public IList<string> Paths()
         {
+            EnsureFolder();
             var files = new List<string>(Directory.GetFiles(Folder, "*.md"));
             files.Sort(delegate(string a, string b)
             {
@@ -52,6 +66,7 @@ namespace rNotes
 
         public string CreateUnique(string name, string contents)
         {
+            EnsureFolder();
             string title = Sanitize(name);
             if (title.Length == 0)
             {
@@ -75,13 +90,65 @@ namespace rNotes
             return File.ReadAllText(path, Encoding.UTF8);
         }
 
+        /// <summary>
+        /// Writes through a temporary file and swaps it in, so a crash or power cut
+        /// during a save leaves the old note intact instead of a half-written one.
+        /// </summary>
         public void Write(string path, string text)
         {
-            File.WriteAllText(path, text ?? "", Utf8NoBom);
+            EnsureFolder();
+            string tmp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, text ?? "", Utf8NoBom);
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        File.Replace(tmp, path, null);
+                        return;
+                    }
+                    catch (IOException)
+                    {
+                        // FAT/exFAT and some network shares cannot replace in place.
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                    }
+                    File.Delete(path);
+                }
+                File.Move(tmp, path);
+            }
+            catch
+            {
+                TryDelete(tmp);
+                throw;
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
 
         public void Delete(string path)
         {
+            if (!Directory.Exists(Folder))
+            {
+                return;
+            }
             // A read-only note would make File.Delete throw; clearing the flag is part of deleting it.
             if (IsReadOnly(path))
             {

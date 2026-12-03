@@ -138,6 +138,8 @@ namespace rNotes
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
 
         private readonly TextBox _box;
+        private readonly Font _italicFont = new Font("Segoe UI", 9.75f, FontStyle.Italic);
+        private readonly Font _regularFont = new Font("Segoe UI", 9.75f, FontStyle.Regular);
         private bool _focused;
 
         public event EventHandler QueryChanged;
@@ -151,10 +153,10 @@ namespace rNotes
 
         private void UpdateBoxFont()
         {
-            FontStyle style = _box.TextLength == 0 ? FontStyle.Italic : FontStyle.Regular;
-            if (_box.Font.Style != style)
+            Font wanted = _box.TextLength == 0 ? _italicFont : _regularFont;
+            if (!ReferenceEquals(_box.Font, wanted))
             {
-                _box.Font = new Font("Segoe UI", 9.75f, style);
+                _box.Font = wanted;
                 _box.BackColor = Theme.Window;
                 _box.ForeColor = Theme.Text;
             }
@@ -172,7 +174,7 @@ namespace rNotes
             _box.AccessibleName = "Search or create note";
             _box.BackColor = Theme.Window;
             _box.ForeColor = Theme.Text;
-            _box.Font = new Font("Segoe UI", 9.75f, FontStyle.Italic);
+            _box.Font = _italicFont;
             _box.TextChanged += delegate
             {
                 UpdateBoxFont();
@@ -183,6 +185,16 @@ namespace rNotes
             _box.LostFocus += delegate { _focused = false; Invalidate(); };
             _box.KeyDown += OnBoxKeyDown;
             Controls.Add(_box);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _italicFont.Dispose();
+                _regularFont.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -279,6 +291,9 @@ namespace rNotes
     {
         private const int WM_ERASEBKGND = 0x0014;
 
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string subApp, string subIdList);
+
         private int _hot = -1;
 
         public NoteListBox()
@@ -300,6 +315,14 @@ namespace rNotes
         /// flashes the orange selection bar back to the window colour. Every row
         /// paints itself opaque, so only the strip under the last row needs erasing.
         /// </summary>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // Without this the list draws the stock light scrollbar as soon as the
+            // notes outgrow the panel.
+            SetWindowTheme(Handle, "DarkMode_Explorer", null);
+        }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WM_ERASEBKGND)

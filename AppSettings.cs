@@ -95,6 +95,19 @@ namespace rNotes
                 File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
                 if (File.Exists(path))
                 {
+                    try
+                    {
+                        // Replacing keeps the old settings if anything fails here.
+                        File.Replace(tmp, path, null);
+                        return;
+                    }
+                    catch (IOException)
+                    {
+                        // FAT/exFAT and some network shares cannot replace in place.
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                    }
                     File.Delete(path);
                 }
                 File.Move(tmp, path);

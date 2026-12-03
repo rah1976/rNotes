@@ -1,0 +1,159 @@
+param(
+  [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
+  [string]$WorkDir = "%TEMP%/rnotes-notes-io"
+)
+
+# Note storage must survive a hostile file system: a note that cannot be opened
+# must not hand the editor to another file, the notes folder must come back when
+# its contents are moved away under a running app, and a save must never leave a
+# half-written note or a stray temporary behind.
+
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+
+Add-Type -ReferencedAssemblies "System.dll", "System.Drawing.dll" @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+public class Io {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr param);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  public delegate bool EnumProc(IntPtr h, IntPtr p);
+
+  public static void Activate(IntPtr h) {
+    IntPtr fg = GetForegroundWindow();
+    uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
+    uint mt = GetCurrentThreadId();
+    AttachThreadInput(mt, ft, true); SetForegroundWindow(h); AttachThreadInput(mt, ft, false);
+  }
+  public static void Click(IntPtr h, int x, int y) {
+    POINT p = new POINT(); p.X = x; p.Y = y;
+    ClientToScreen(h, ref p);
+    SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(120);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(60);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(350);
+  }
+  /// <summary>Number of visible message-box windows owned by the process.</summary>
+  public static int Dialogs(int pid) {
+    int n = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid == (uint)pid && IsWindowVisible(h)) {
+        var cls = new StringBuilder(256); GetClassName(h, cls, 256);
+        if (cls.ToString() == "#32770") n++;
+      }
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+"@
+
+$script:fails = 0
+function Assert($cond, $msg) {
+  if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
+}
+
+function Start-App($dir) {
+  $p = Start-Process -FilePath (Join-Path $dir "rNotes.exe") -PassThru
+  $deadline = (Get-Date).AddSeconds(20)
+  while ((Get-Date) -lt $deadline) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
+  if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
+  Start-Sleep -Milliseconds 1000
+  [Io]::Activate($p.MainWindowHandle)
+  $p
+}
+
+# ---------------------------------------------------------------- arrange
+if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
+$notesDir = Join-Path $WorkDir "notes"
+if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
+New-Item -ItemType Directory -Path $notesDir | Out-Null
+Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "ORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $notesDir "Note 02.md") -Value "ORIGINAL-TWO`r`n`r`nbody two`r`n" -Encoding UTF8
+if (Test-Path (Join-Path $WorkDir "rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rnotes.cfg") -Force }
+Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+$note1 = Join-Path $notesDir "Note 01.md"
+$note2 = Join-Path $notesDir "Note 02.md"
+
+$p = Start-App $WorkDir
+$h = $p.MainWindowHandle
+Assert ($p.MainWindowTitle -eq "rNotes - Note 01") ("the first note opens ('" + $p.MainWindowTitle + "')")
+
+# ---------------------------------------------------------------- locked note
+# The read fails. The editor must keep Note 01, so typing and saving can never
+# write Note 01's text into Note 02.
+$lock = [System.IO.File]::Open($note2, 'Open', 'ReadWrite', 'None')
+try {
+  [Io]::Click($h, 90, 80 + 1 * 22 + 11)
+  Start-Sleep -Milliseconds 600
+  $p.Refresh()
+  Assert ($p.MainWindowTitle -eq "rNotes - Note 01") ("a note that cannot be read does not take over the editor ('" + $p.MainWindowTitle + "')")
+  Assert ([Io]::Dialogs($p.Id) -eq 0) "an unreadable note raises no error dialog"
+
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Start-Sleep -Milliseconds 250
+  [System.Windows.Forms.SendKeys]::SendWait("TYPED-INTO-ONE ")
+  Start-Sleep -Milliseconds 400
+} finally {
+  $lock.Dispose()
+}
+[Io]::Activate($h)
+[System.Windows.Forms.SendKeys]::SendWait("^s")
+Start-Sleep -Milliseconds 900
+
+$two = Get-Content -Raw -LiteralPath $note2
+Assert ($two -match "ORIGINAL-TWO") "the locked note keeps its own text (no cross-write)"
+Assert ($two -notmatch "TYPED-INTO-ONE") "typing after the failed open never lands in the other note"
+Assert ((Get-Content -Raw -LiteralPath $note1) -match "TYPED-INTO-ONE") "the text stays with the note that was open"
+
+# ---------------------------------------------------------------- atomic save
+$leftovers = @(Get-ChildItem $notesDir -Filter "*.tmp")
+Assert ($leftovers.Count -eq 0) ("no temporary files are left beside the notes (" + $leftovers.Count + ")")
+
+# ---------------------------------------------------------------- folder gone
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 400
+$p = Start-App $WorkDir
+$h = $p.MainWindowHandle
+Remove-Item $notesDir -Recurse -Force
+[Io]::Activate($h)
+
+[System.Windows.Forms.SendKeys]::SendWait("^f")
+Start-Sleep -Milliseconds 200
+[System.Windows.Forms.SendKeys]::SendWait("zz")
+Start-Sleep -Milliseconds 800
+$p.Refresh()
+Assert (-not $p.HasExited) "the app survives its notes folder being deleted"
+Assert ([Io]::Dialogs($p.Id) -eq 0) "searching after the folder vanished raises no error dialog"
+
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+Start-Sleep -Milliseconds 250
+[Io]::Click($h, 22, 20)
+Start-Sleep -Milliseconds 1200
+Assert (Test-Path $notesDir) "pressing + recreates the notes folder"
+Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 1) ("the new note is written (" + @(Get-ChildItem $notesDir -Filter "*.md").Count + " file)")
+Assert ($p.MainWindowTitle -like "rNotes - Untitled*") ("the new note opens ('" + $p.MainWindowTitle + "')")
+
+$p.Refresh()
+if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(5000)) { $p.Kill() } }
+Remove-Item $notesDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Output ("fails=" + $script:fails)
+exit $script:fails

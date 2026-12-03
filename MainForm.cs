@@ -430,16 +430,43 @@ namespace rNotes
 
         private void SeedFirstRun()
         {
-            if (_store.Paths().Count > 0)
+            try
             {
-                return;
-            }
+                if (_store.Paths().Count > 0)
+                {
+                    return;
+                }
 
-            _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+                _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not create the welcome note: " + ex.Message);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not create the welcome note: " + ex.Message);
+            }
         }
 
         private void RefreshList(string filter, string selectPath)
         {
+            IList<string> paths;
+            try
+            {
+                paths = _store.Paths();
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not read the notes folder: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not read the notes folder: " + ex.Message);
+                return;
+            }
+
             string keepPath = selectPath ?? _currentPath;
             bool wasLoading = _loading;
             _loading = true;
@@ -448,7 +475,7 @@ namespace rNotes
             {
                 _list.Items.Clear();
                 bool hasFilter = !string.IsNullOrEmpty(filter);
-                foreach (string path in _store.Paths())
+                foreach (string path in paths)
                 {
                     string title = NoteStore.Title(path);
                     if (hasFilter && title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
@@ -515,7 +542,23 @@ namespace rNotes
             {
                 return;
             }
-            OpenNote(item.Path);
+            if (!OpenNote(item.Path))
+            {
+                // The editor still holds the previous note; point the list back at it.
+                int previous = IndexOfPath(_currentPath);
+                if (previous >= 0)
+                {
+                    _loading = true;
+                    try
+                    {
+                        _list.SelectedIndex = previous;
+                    }
+                    finally
+                    {
+                        _loading = false;
+                    }
+                }
+            }
         }
 
         private void OnListKeyDown(object sender, KeyEventArgs e)
@@ -532,28 +575,47 @@ namespace rNotes
             }
         }
 
-        private void OpenNote(string path)
+        private bool OpenNote(string path)
         {
             if (path == null || string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return true;
             }
 
-            SaveCurrent(false);
+            if (!SaveCurrent(false))
+            {
+                SetMessage("Could not save " + NoteStore.Title(_currentPath) + ", so the note stays open");
+                return false;
+            }
+
+            // Read before moving _currentPath: binding the path first left the previous
+            // note's text owned by the new file, so the next save overwrote it.
+            string text;
+            try
+            {
+                text = _store.Read(path);
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not open note: " + ex.Message);
+                return false;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not open note: " + ex.Message);
+                return false;
+            }
 
             _currentPath = path;
             _loading = true;
             try
             {
-                _editor.Text = _store.Read(path);
+                _editor.Text = text;
             }
-            catch (IOException ex)
+            finally
             {
                 _loading = false;
-                SetMessage("Could not open note: " + ex.Message);
-                return;
             }
-            _loading = false;
 
             _editor.SelectionStart = 0;
             _editor.SelectionLength = 0;
@@ -568,6 +630,7 @@ namespace rNotes
             UpdateTitle();
             SetMessage("");
             UpdateCountReadout();
+            return true;
         }
 
         private void NewNote()
@@ -579,6 +642,11 @@ namespace rNotes
                 _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
             }
             catch (IOException ex)
+            {
+                SetMessage("Could not create note: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
             {
                 SetMessage("Could not create note: " + ex.Message);
                 return;
@@ -618,6 +686,11 @@ namespace rNotes
                 _store.Delete(item.Path);
             }
             catch (IOException ex)
+            {
+                SetMessage("Could not delete note: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
             {
                 SetMessage("Could not delete note: " + ex.Message);
                 return;
@@ -778,11 +851,11 @@ namespace rNotes
             SetMessage("Unsaved changes");
         }
 
-        private void SaveCurrent(bool report)
+        private bool SaveCurrent(bool report)
         {
             if (_currentPath == null || !_dirty)
             {
-                return;
+                return true;
             }
 
             try
@@ -794,20 +867,35 @@ namespace rNotes
                 {
                     SetMessage("Saved " + DateTime.Now.ToString("HH:mm:ss"));
                 }
+                return true;
             }
             catch (IOException ex)
             {
                 SetMessage("Save failed: " + ex.Message);
+                return false;
             }
             catch (UnauthorizedAccessException ex)
             {
                 SetMessage("Save failed: " + ex.Message);
+                return false;
             }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            SaveCurrent(false);
+            if (!SaveCurrent(false))
+            {
+                DialogResult answer = MessageBox.Show(this,
+                    "This note could not be saved, so its changes would be lost:" + Environment.NewLine
+                    + Environment.NewLine + _message + Environment.NewLine + Environment.NewLine
+                    + "Close anyway?",
+                    "Unsaved change", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
 
             SaveSettings();
 

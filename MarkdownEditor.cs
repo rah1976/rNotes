@@ -66,10 +66,50 @@ namespace rNotes
                 font = new Font(FontFamily.GenericSansSerif, size, FontStyle.Regular);
             }
 
-            _fonts.Clear();
-            _baseFont = font;
+            Font previous = _baseFont;
+            DisposeStyles();
             Font = font;
+            if (!ReferenceEquals(Font, font))
+            {
+                // Control.Font keeps its existing object when the new font is equal in
+                // value (same family, size and style), so the control is still using
+                // `previous`; keep that one and drop the font that was never applied.
+                font.Dispose();
+                _baseFont = Font;
+                ReformatNow();
+                return;
+            }
+            _baseFont = font;
+            if (previous != null && !ReferenceEquals(previous, font))
+            {
+                previous.Dispose();
+            }
             ReformatNow();
+        }
+
+        private void DisposeStyles()
+        {
+            foreach (Font cached in _fonts.Values)
+            {
+                cached.Dispose();
+            }
+            _fonts.Clear();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _idle.Stop();
+                _idle.Dispose();
+                DisposeStyles();
+                if (_baseFont != null)
+                {
+                    _baseFont.Dispose();
+                    _baseFont = null;
+                }
+            }
+            base.Dispose(disposing);
         }
 
         public void ReformatNow()
