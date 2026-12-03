@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net481</TargetFramework>
+    <RootNamespace>rNotes</RootNamespace>
+    <AssemblyName>rNotes</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+
+    <VersionPrefix>0.1</VersionPrefix>
+    <BuildNumberFile>$(MSBuildProjectDirectory)\buildnumber.txt</BuildNumberFile>
+
+    <AssemblyTitle>rNotes</AssemblyTitle>
+    <Product>rNotes</Product>
+    <Company>rNotes</Company>
+
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>assets\App.ico</ApplicationIcon>
+    <Deterministic>true</Deterministic>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="assets\App.ico" LogicalName="rNotes.app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <Target Name="BumpBuildNumber" BeforeTargets="GetAssemblyVersion"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_BuildNumberRaw Condition="Exists('$(BuildNumberFile)')">$([System.IO.File]::ReadAllText('$(BuildNumberFile)'))</_BuildNumberRaw>
+      <_BuildNumber>0</_BuildNumber>
+      <_BuildNumber Condition="'$(_BuildNumberRaw.Trim())' != ''">$(_BuildNumberRaw.Trim())</_BuildNumber>
+      <BuildNumber>$([MSBuild]::Add('$(_BuildNumber)', 1))</BuildNumber>
+      <Version>$(VersionPrefix).$(BuildNumber)</Version>
+      <FileVersion>$(Version)</FileVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BuildNumberFile)" Lines="$(BuildNumber)" Overwrite="true" />
+    <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
+  </Target>
+
+</Project>

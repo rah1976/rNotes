@@ -1,0 +1,875 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace rNotes
+{
+    internal sealed class MainForm : Form
+    {
+        private const int AutosaveMilliseconds = 10000;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        private readonly AppSettings _cfg;
+        private readonly NoteStore _store;
+
+        private readonly SplitContainer _split;
+        private readonly Panel _side;
+        private readonly Panel _toolbar;
+        private readonly NoteSearchBox _search;
+        private readonly NoteListBox _list;
+        private readonly IconButton _btnNew;
+        private readonly IconButton _btnSearch;
+        private readonly IconButton _btnDelete;
+        private readonly ToolTip _tips;
+
+        private readonly Panel _editorPane;
+        private readonly Panel _fontBar;
+        private readonly PillButton _fontButton;
+        private readonly PillButton _sizeButton;
+        private readonly Panel _editorHost;
+        private readonly MarkdownEditor _editor;
+        private readonly Panel _emptyPanel;
+
+        private readonly StatusBarControl _status;
+        private readonly Timer _autosave;
+
+        private string _currentPath;
+        private bool _loading;
+        private bool _dirty;
+        private string _message = "";
+
+        public MainForm()
+        {
+            _cfg = AppSettings.Load();
+            _store = new NoteStore(AppPaths.NotesFolder);
+
+            SuspendLayout();
+
+            Text = "rNotes";
+            Icon appIcon = LoadAppIcon();
+            if (appIcon != null)
+            {
+                Icon = appIcon;
+            }
+            BackColor = Theme.Window;
+            ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 9f);
+            AutoScaleMode = AutoScaleMode.None;
+            MinimumSize = new Size(680, 460);
+            ShowIcon = true;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            ClientSize = new Size(Math.Max(680, _cfg.WindowWidth), Math.Max(460, _cfg.WindowHeight));
+
+            bool placed = false;
+            if (_cfg.Left != int.MinValue && _cfg.Top != int.MinValue)
+            {
+                var wanted = new Rectangle(_cfg.Left, _cfg.Top, Width, Height);
+                foreach (Screen s in Screen.AllScreens)
+                {
+                    Rectangle vis = Rectangle.Intersect(s.WorkingArea, wanted);
+                    if (vis.Width >= 220 && vis.Height >= 120)
+                    {
+                        placed = true;
+                        break;
+                    }
+                }
+                if (placed)
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Location = new Point(_cfg.Left, _cfg.Top);
+                }
+            }
+            if (!placed)
+            {
+                StartPosition = FormStartPosition.CenterScreen;
+            }
+
+            // ---- sidebar -------------------------------------------------
+            _list = new NoteListBox();
+            _list.Dock = DockStyle.Fill;
+            _list.SelectedIndexChanged += OnListSelectionChanged;
+            _list.KeyDown += OnListKeyDown;
+            _list.DoubleClick += delegate { _editor.Focus(); };
+
+            _search = new NoteSearchBox();
+            _search.AccessibleName = "Search notes";
+            _search.AccessibleRole = AccessibleRole.Text;
+            _search.Dock = DockStyle.Top;
+            _search.QueryChanged += delegate { RefreshList(_search.Query, _currentPath); };
+            _search.Submit += OnSearchSubmit;
+
+            var searchHost = new Panel();
+            searchHost.Dock = DockStyle.Top;
+            searchHost.Height = 40;
+            searchHost.Padding = new Padding(8, 6, 8, 6);
+            searchHost.BackColor = Theme.Window;
+            searchHost.Controls.Add(_search);
+
+            _toolbar = new Panel();
+            _toolbar.Dock = DockStyle.Top;
+            _toolbar.Height = 40;
+            _toolbar.BackColor = Theme.Window;
+
+            _btnNew = new IconButton(IconKind.NewNote);
+            _btnNew.AccessibleName = "New note";
+            _btnNew.AccessibleRole = AccessibleRole.PushButton;
+            _btnNew.Location = new Point(8, 6);
+            _btnNew.Click += delegate { NewNote(); };
+
+            _btnSearch = new IconButton(IconKind.Search);
+            _btnSearch.AccessibleName = "Search notes";
+            _btnSearch.AccessibleRole = AccessibleRole.PushButton;
+            _btnSearch.Location = new Point(38, 6);
+            _btnSearch.Click += delegate { _search.FocusInput(); };
+
+            _btnDelete = new IconButton(IconKind.Delete);
+            _btnDelete.AccessibleName = "Delete note";
+            _btnDelete.AccessibleRole = AccessibleRole.PushButton;
+            _btnDelete.Location = new Point(68, 6);
+            _btnDelete.Click += delegate { DeleteNote(); };
+
+            _tips = new ToolTip();
+            _tips.SetToolTip(_btnNew, "New note (Ctrl+N)");
+            _tips.SetToolTip(_btnSearch, "Search notes (Ctrl+F)");
+            _tips.SetToolTip(_btnDelete, "Delete note");
+
+            _toolbar.Controls.Add(_btnNew);
+            _toolbar.Controls.Add(_btnSearch);
+            _toolbar.Controls.Add(_btnDelete);
+
+            _side = new Panel();
+            _side.Dock = DockStyle.Fill;
+            _side.BackColor = Theme.Window;
+            _side.Controls.Add(_list);
+            _side.Controls.Add(searchHost);
+            _side.Controls.Add(_toolbar);
+
+            // ---- editor --------------------------------------------------
+            _editor = new MarkdownEditor();
+            _editor.AccessibleName = "Note editor";
+            _editor.AccessibleRole = AccessibleRole.Text;
+            _editor.Dock = DockStyle.Fill;
+            _editor.TextChanged += OnEditorTextChanged;
+            _editor.CaretMoved += delegate { UpdateCaretReadout(); _editorHost.Invalidate(); };
+            _editor.VScroll += delegate { _editorHost.Invalidate(); };
+            _editor.HScroll += delegate { _editorHost.Invalidate(); };
+
+            _editorHost = new Panel();
+            _editorHost.Dock = DockStyle.Fill;
+            _editorHost.BackColor = Theme.Window;
+            _editorHost.Padding = new Padding(28, 16, 20, 10);
+            _editorHost.Controls.Add(_editor);
+            _editorHost.Paint += PaintEditorArea;
+
+            // An opaque overlay rather than hiding the editor: a RichEdit HWND can be
+            // re-shown by the dock layout, which made the editor swallow the message.
+            _emptyPanel = new Panel();
+            _emptyPanel.BackColor = Theme.Window;
+            _emptyPanel.Visible = false;
+            _emptyPanel.Paint += DrawEmptyState;
+            _editorHost.Controls.Add(_emptyPanel);
+            _editorHost.Resize += delegate
+            {
+                if (_emptyPanel.Visible)
+                {
+                    _emptyPanel.Bounds = _editorHost.ClientRectangle;
+                }
+            };
+
+            _fontBar = new Panel();
+            _fontBar.Dock = DockStyle.Top;
+            _fontBar.Height = 38;
+            _fontBar.BackColor = Theme.Window;
+            _fontBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border))
+                {
+                    e.Graphics.DrawLine(pen, 0, _fontBar.Height - 1, _fontBar.Width, _fontBar.Height - 1);
+                }
+            };
+            _fontBar.Resize += delegate { LayoutFontButtons(); };
+
+            _fontButton = new PillButton();
+            _fontButton.Click += delegate { ShowFontMenu(); };
+            _sizeButton = new PillButton();
+            _sizeButton.Click += delegate { ShowSizeMenu(); };
+            _fontButton.Text = _cfg.FontName;
+            _sizeButton.Text = _cfg.FontSize.ToString("0.#");
+            _fontBar.Controls.Add(_fontButton);
+            _fontBar.Controls.Add(_sizeButton);
+
+            _editorPane = new Panel();
+            _editorPane.Dock = DockStyle.Fill;
+            _editorPane.BackColor = Theme.Window;
+            _editorPane.Controls.Add(_editorHost);
+            _editorPane.Controls.Add(_fontBar);
+
+            _split = new SplitContainer();
+            _split.Dock = DockStyle.Fill;
+            _split.BackColor = Theme.Border;
+            _split.SplitterWidth = 3;
+            _split.FixedPanel = FixedPanel.Panel1;
+            _split.Panel1.BackColor = Theme.Window;
+            _split.Panel2.BackColor = Theme.Window;
+            _split.Panel1.Controls.Add(_side);
+            _split.Panel2.Controls.Add(_editorPane);
+
+            _status = new StatusBarControl();
+            _status.Dock = DockStyle.Bottom;
+
+            Controls.Add(_split);
+            Controls.Add(_status);
+
+            _autosave = new Timer();
+            _autosave.Interval = AutosaveMilliseconds;
+            _autosave.Tick += delegate { SaveCurrent(true); };
+
+            KeyDown += OnFormKeyDown;
+
+            ResumeLayout(false);
+            PerformLayout();
+
+            _editor.SetEditorFont(_cfg.FontName, _cfg.FontSize);
+            LayoutFontButtons();
+            UpdateCaretReadout();
+        }
+
+        private static Icon LoadAppIcon()
+        {
+            try
+            {
+                using (Stream stream = typeof(MainForm).Assembly.GetManifestResourceStream("rNotes.app.ico"))
+                {
+                    return stream == null ? null : new Icon(stream, 32, 32);
+                }
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyDarkTitleBar();
+        }
+
+        private void ApplyDarkTitleBar()
+        {
+            if (!IsHandleCreated)
+            {
+                return;
+            }
+
+            int on = 1;
+            if (DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int)) != 0)
+            {
+                DwmSetWindowAttribute(Handle, 19, ref on, sizeof(int));
+            }
+
+            // Windows 11 ignores the immersive flag when the system itself is in light
+            // mode, so pin the caption colours as well (DWMWA_BORDER/CAPTION/TEXT = 34/35/36).
+            int caption = ColorRef(Theme.Window);
+            DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+            int border = ColorRef(Theme.Border);
+            DwmSetWindowAttribute(Handle, 34, ref border, sizeof(int));
+            int text = ColorRef(Color.FromArgb(224, 224, 224));
+            DwmSetWindowAttribute(Handle, 36, ref text, sizeof(int));
+        }
+
+        private static int ColorRef(Color color)
+        {
+            return color.R | (color.G << 8) | (color.B << 16);
+        }
+
+        private void DrawEmptyState(object sender, PaintEventArgs e)
+        {
+            Rectangle area = ((Control)sender).ClientRectangle;
+            string title = "No note selected";
+            string hint = "Press + for a new note, or type in the search box";
+
+            using (var titleFont = new Font("Segoe UI", 11.5f))
+            using (var hintFont = new Font("Segoe UI", 9f))
+            {
+                Size titleSize = TextRenderer.MeasureText(title, titleFont);
+                Size hintSize = TextRenderer.MeasureText(hint, hintFont);
+                int total = titleSize.Height + 10 + hintSize.Height;
+                int top = area.Top + (area.Height - total) / 2;
+
+                TextRenderer.DrawText(e.Graphics, title, titleFont,
+                    new Rectangle(area.Left, top, area.Width, titleSize.Height),
+                    Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(e.Graphics, hint, hintFont,
+                    new Rectangle(area.Left, top + titleSize.Height + 10, area.Width, hintSize.Height),
+                    Color.FromArgb(96, 95, 94), TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private void ShowEmptyState(bool show)
+        {
+            _emptyPanel.Visible = show;
+            if (show)
+            {
+                _emptyPanel.Bounds = _editorHost.ClientRectangle;
+                _emptyPanel.BringToFront();
+                _emptyPanel.Invalidate();
+            }
+        }
+
+        private void PaintEditorArea(object sender, PaintEventArgs e)
+        {
+            if (_currentPath != null)
+            {
+                DrawCaretMarker(e.Graphics);
+            }
+        }
+
+        private void DrawCaretMarker(Graphics g)
+        {
+            if (!_editor.Visible || _editor.TextLength == 0)
+            {
+                return;
+            }
+
+            Point caret = _editor.GetPositionFromCharIndex(_editor.SelectionStart);
+            int top = _editor.Top + caret.Y;
+            int height = Math.Max(10, _editor.Font.Height - 4);
+            if (top + height < _editor.Top || top > _editor.Top + _editor.Height)
+            {
+                return;
+            }
+
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (GraphicsPath path = Theme.RoundedRect(new Rectangle(11, top + 1, 3, height), 1))
+            using (var brush = new SolidBrush(Theme.Accent))
+            {
+                g.FillPath(brush, path);
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+
+            ApplyDarkTitleBar();
+            _editor.ApplyDarkScrollbars();
+
+            _split.Panel1MinSize = 140;
+            _split.Panel2MinSize = 320;
+            int max = ClientSize.Width - _split.SplitterWidth - _split.Panel2MinSize;
+            int want = Math.Max(140, Math.Min(_cfg.SidebarWidth, Math.Max(140, max)));
+            try
+            {
+                _split.SplitterDistance = want;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                _split.SplitterDistance = 190;
+            }
+
+            if (_cfg.Maximized)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+
+            SeedFirstRun();
+            RefreshList(null, null);
+            if (_list.Items.Count > 0 && _list.SelectedIndex < 0)
+            {
+                _list.SelectedIndex = 0;
+            }
+            UpdateCaretReadout();
+            SetMessage("");
+            SaveSettings();
+        }
+
+        // ---------------------------------------------------------------- notes
+
+        private void SeedFirstRun()
+        {
+            if (_store.Paths().Count > 0)
+            {
+                return;
+            }
+
+            const string welcome =
+                "Welcome to rNotes\r\n" +
+                "=================\r\n" +
+                "\r\n" +
+                "Every note here is a plain **Markdown** file in the notes folder next to the program,\r\n" +
+                "so you can edit them in any editor and back them up by copying the folder.\r\n" +
+                "\r\n" +
+                "- Use the + button for a new note\r\n" +
+                "- The box above the list filters notes as you type, and Enter creates one if nothing matches\r\n" +
+                "- Changes save automatically ten seconds after you stop typing\r\n" +
+                "- Pick a font and size with the controls above the editor\r\n" +
+                "\r\n" +
+                "Press Ctrl+N for a new note, Ctrl+F to search, Ctrl+S to save right away.\r\n";
+            _store.CreateUnique("Welcome", welcome);
+        }
+
+        private void RefreshList(string filter, string selectPath)
+        {
+            string keepPath = selectPath ?? _currentPath;
+            bool wasLoading = _loading;
+            _loading = true;
+            _list.BeginUpdate();
+            try
+            {
+                _list.Items.Clear();
+                bool hasFilter = !string.IsNullOrEmpty(filter);
+                foreach (string path in _store.Paths())
+                {
+                    string title = NoteStore.Title(path);
+                    if (hasFilter && title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    _list.Items.Add(new NoteItem(path));
+                }
+            }
+            finally
+            {
+                _list.EndUpdate();
+                _loading = wasLoading;
+            }
+
+            if (_list.Items.Count == 0)
+            {
+                _list.SelectedIndex = -1;
+                UpdateCountReadout();
+                return;
+            }
+
+            int index = IndexOfPath(keepPath);
+            if (index < 0 && _currentPath == null)
+            {
+                index = 0;
+            }
+            if (index >= 0)
+            {
+                _list.SelectedIndex = index;
+            }
+            else
+            {
+                _list.ClearSelected();
+            }
+            UpdateCountReadout();
+        }
+
+        private int IndexOfPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return -1;
+            }
+            for (int i = 0; i < _list.Items.Count; i++)
+            {
+                var item = _list.Items[i] as NoteItem;
+                if (item != null && string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private void OnListSelectionChanged(object sender, EventArgs e)
+        {
+            if (_loading)
+            {
+                return;
+            }
+            var item = _list.SelectedItem as NoteItem;
+            if (item == null)
+            {
+                return;
+            }
+            OpenNote(item.Path);
+        }
+
+        private void OnListKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                _editor.Focus();
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Delete && _list.SelectedItem != null)
+            {
+                DeleteNote();
+                e.SuppressKeyPress = true;
+            }
+        }
+
+        private void OpenNote(string path)
+        {
+            if (path == null || string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            SaveCurrent(false);
+
+            _currentPath = path;
+            _loading = true;
+            try
+            {
+                _editor.Text = _store.Read(path);
+            }
+            catch (IOException ex)
+            {
+                _loading = false;
+                SetMessage("Could not open note: " + ex.Message);
+                return;
+            }
+            _loading = false;
+
+            _editor.SelectionStart = 0;
+            _editor.SelectionLength = 0;
+            _editor.ReformatNow();
+            _editor.ClearUndo();
+            _dirty = false;
+            _autosave.Stop();
+            _cfg.LastNote = path;
+
+            ShowEmptyState(false);
+            UpdateCaretReadout();
+            Text = "rNotes - " + NoteStore.Title(path);
+            SetMessage("");
+            UpdateCountReadout();
+        }
+
+        private void NewNote()
+        {
+            string path;
+            try
+            {
+                path = _store.CreateUnique("Untitled", null);
+                _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not create note: " + ex.Message);
+                return;
+            }
+
+            _search.Clear();
+            RefreshList(null, path);
+            _list.SelectedIndex = IndexOfPath(path);
+            _list.Focus();
+            OpenNote(path);
+            _editor.Focus();
+            _editor.SelectionStart = _editor.TextLength;
+            _editor.SelectionLength = 0;
+            SetMessage("Created " + NoteStore.Title(path));
+        }
+
+        private void DeleteNote()
+        {
+            var item = _list.SelectedItem as NoteItem;
+            if (item == null)
+            {
+                SetMessage("Nothing to delete");
+                return;
+            }
+
+            DialogResult answer = MessageBox.Show(this,
+                "Delete \"" + item.Title + "\"?\r\n\r\nThe file is removed from the notes folder.",
+                "Delete note", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes)
+            {
+                return;
+            }
+
+            int index = _list.SelectedIndex;
+            try
+            {
+                _store.Delete(item.Path);
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not delete note: " + ex.Message);
+                return;
+            }
+
+            if (string.Equals(item.Path, _currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _currentPath = null;
+                _dirty = false;
+                _autosave.Stop();
+                _loading = true;
+                _editor.Text = "";
+                _loading = false;
+                _editor.ClearUndo();
+                Text = "rNotes";
+                ShowEmptyState(true);
+                UpdateCaretReadout();
+            }
+
+            RefreshList(_search.Query, _currentPath);
+            if (_list.Items.Count > 0)
+            {
+                int next = Math.Min(index, _list.Items.Count - 1);
+                _list.SelectedIndex = next;
+                _list.Focus();
+            }
+            SetMessage("Deleted " + item.Title);
+        }
+
+        private void OnSearchSubmit(object sender, EventArgs e)
+        {
+            string query = _search.Query.Trim();
+            if (query.Length == 0)
+            {
+                return;
+            }
+
+            if (_list.Items.Count > 0)
+            {
+                if (_list.SelectedIndex < 0)
+                {
+                    _list.SelectedIndex = 0;
+                }
+                _list.Focus();
+                return;
+            }
+
+            string path = _store.CreateUnique(query, null);
+            _store.Write(path, NoteStore.TitleTemplate(NoteStore.Title(path)));
+            _search.Clear();
+            RefreshList(null, path);
+            _list.SelectedIndex = IndexOfPath(path);
+            OpenNote(path);
+            _editor.Focus();
+            _editor.SelectionStart = _editor.TextLength;
+            SetMessage("Created " + NoteStore.Title(path));
+        }
+
+        // ------------------------------------------------------------- saving
+
+        private void OnEditorTextChanged(object sender, EventArgs e)
+        {
+            if (_loading || _currentPath == null)
+            {
+                return;
+            }
+            _dirty = true;
+            _autosave.Stop();
+            _autosave.Start();
+            _editorHost.Invalidate();
+            SetMessage("Unsaved changes");
+        }
+
+        private void SaveCurrent(bool report)
+        {
+            if (_currentPath == null || !_dirty)
+            {
+                return;
+            }
+
+            try
+            {
+                _store.Write(_currentPath, _editor.Text);
+                _dirty = false;
+                _autosave.Stop();
+                if (report)
+                {
+                    SetMessage("Saved " + DateTime.Now.ToString("HH:mm:ss"));
+                }
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Save failed: " + ex.Message);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Save failed: " + ex.Message);
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            SaveCurrent(false);
+
+            SaveSettings();
+
+            base.OnFormClosing(e);
+        }
+
+        private void SaveSettings()
+        {
+            Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            _cfg.WindowWidth = ClientSize.Width;
+            _cfg.WindowHeight = ClientSize.Height;
+            _cfg.Left = bounds.Left;
+            _cfg.Top = bounds.Top;
+            _cfg.Maximized = WindowState == FormWindowState.Maximized;
+            _cfg.SidebarWidth = _split.SplitterDistance;
+            _cfg.LastNote = _currentPath ?? "";
+            _cfg.Save();
+        }
+
+        // --------------------------------------------------------------- chrome
+
+        private void LayoutFontButtons()
+        {
+            if (_fontButton == null || _fontBar == null)
+            {
+                return;
+            }
+            int top = (_fontBar.Height - 24) / 2;
+            _sizeButton.SetBounds(Math.Max(80, _fontBar.Width - 12 - 66), top, 66, 24);
+            _fontButton.SetBounds(Math.Max(20, _fontBar.Width - 12 - 66 - 8 - 176), top, 176, 24);
+        }
+
+        private void ShowFontMenu()
+        {
+            var picker = new FontPicker(FontFamilies(), _cfg.FontName);
+            picker.Chosen = delegate(string name) { SetEditorFont(name, _cfg.FontSize); };
+            picker.Show(_fontButton, new Point(0, _fontButton.Height + 2));
+        }
+
+        private static List<string> _fontFamilies;
+
+        /// <summary>Installed fonts are enumerated once: the collection is slow and rarely changes.</summary>
+        private static List<string> FontFamilies()
+        {
+            if (_fontFamilies == null)
+            {
+                var names = new List<string>();
+                foreach (FontFamily family in FontFamily.Families)
+                {
+                    names.Add(family.Name);
+                }
+                names.Sort(StringComparer.OrdinalIgnoreCase);
+                _fontFamilies = names;
+            }
+            return _fontFamilies;
+        }
+
+        private void ShowSizeMenu()
+        {
+            var menu = new ContextMenuStrip();
+            StyleMenu(menu);
+            float[] sizes = { 8f, 9f, 9.5f, 10f, 10.5f, 11f, 11.5f, 12f, 13f, 14f, 15f, 16f, 18f, 20f, 22f, 24f, 28f, 32f, 36f, 42f, 48f, 60f, 72f };
+            foreach (float size in sizes)
+            {
+                bool selected = Math.Abs(_cfg.FontSize - size) < 0.01f;
+                var item = new ToolStripMenuItem((selected ? "\u2022 " : "   ") + size.ToString("0.#"));
+                float chosen = size;
+                item.Click += delegate { SetEditorFont(_cfg.FontName, chosen); };
+                menu.Items.Add(item);
+            }
+            menu.Show(_sizeButton, new Point(0, _sizeButton.Height + 2));
+        }
+
+        private static void StyleMenu(ContextMenuStrip menu)
+        {
+            menu.Renderer = new DarkMenuRenderer();
+            menu.BackColor = Theme.Bar;
+            menu.ForeColor = Theme.Text;
+            menu.Font = new Font("Segoe UI", 9.5f);
+            menu.ShowImageMargin = false;
+            menu.ShowCheckMargin = false;
+            menu.MaximumSize = new Size(320, 520);
+        }
+
+        private void SetEditorFont(string name, float size)
+        {
+            _cfg.FontName = name;
+            _cfg.FontSize = size;
+            _fontButton.Text = name;
+            _sizeButton.Text = size.ToString("0.#");
+
+            // Re-styling the document raises TextChanged; the note itself did not change.
+            bool wasLoading = _loading;
+            _loading = true;
+            try
+            {
+                _editor.SetEditorFont(name, size);
+            }
+            finally
+            {
+                _loading = wasLoading;
+            }
+            _cfg.Save();
+        }
+
+        private void UpdateCaretReadout()
+        {
+            if (_currentPath == null)
+            {
+                _status.RightText = "v" + AppInfo.ShortVersion;
+                return;
+            }
+
+            int index = _editor.SelectionStart;
+            int line = _editor.GetLineFromCharIndex(index) + 1;
+            int first = _editor.GetFirstCharIndexFromLine(line - 1);
+            if (first < 0)
+            {
+                first = 0;
+            }
+            int column = index - first + 1;
+            _status.RightText = line + ":" + column + "      v" + AppInfo.ShortVersion;
+        }
+
+        private void UpdateCountReadout()
+        {
+            UpdateStatusLeft();
+        }
+
+        private void SetMessage(string message)
+        {
+            _message = message ?? "";
+            UpdateStatusLeft();
+        }
+
+        private void UpdateStatusLeft()
+        {
+            int count = _list != null ? _list.Items.Count : 0;
+            string text = Theme.NoteCount(count);
+            if (_message.Length > 0)
+            {
+                text += "   \u00B7   " + _message;
+            }
+            _status.LeftText = text;
+        }
+
+        private void OnFormKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Control && e.KeyCode == Keys.N)
+            {
+                NewNote();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+            else if (e.Control && e.KeyCode == Keys.F)
+            {
+                _search.FocusInput();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+            else if (e.Control && e.KeyCode == Keys.S)
+            {
+                if (!_dirty)
+                {
+                    SetMessage("No changes to save");
+                }
+                SaveCurrent(true);
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+        }
+    }
+}
