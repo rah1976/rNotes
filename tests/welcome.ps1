@@ -109,41 +109,44 @@ Assert ($text -match "## Heading two") "the guide shows hash headings"
 Assert ($text -match '```') "the guide shows a fenced code block"
 Assert ($text -match "> A quote") "the guide shows a quote"
 
-$attrs = (Get-Item $path).Attributes
-Assert (($attrs -band [IO.FileAttributes]::ReadOnly) -ne 0) "the guide is read-only on disk"
-Assert ((WindowTitle $h) -like "*read-only*") ("the title marks the note read-only: '" + (WindowTitle $h) + "'")
+# ---- the guide is overwritten only after a warning -----------------------
+function EditorText($h) {
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)
+  $doc = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  if (-not $doc) { return "" }
+  return $doc.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
+}
 
 Activate $h
 ClickAt $h 600 340
-[System.Windows.Forms.SendKeys]::SendWait("zzz")
-Start-Sleep -Milliseconds 700
-$after = Get-Content -Raw -LiteralPath $path
-Assert ($after -eq $text) "typing does not modify a read-only note"
-Assert ((StatusText $h) -match "Read-only") "the status bar says the note is read-only"
-
-[System.Windows.Forms.SendKeys]::SendWait("^+l")
-Start-Sleep -Milliseconds 600
-$attrs2 = (Get-Item $path).Attributes
-Assert (($attrs2 -band [IO.FileAttributes]::ReadOnly) -eq 0) "Ctrl+Shift+L unlocks the note"
-[System.Windows.Forms.SendKeys]::SendWait("X")
+[System.Windows.Forms.SendKeys]::SendWait("MYEDIT")
 Start-Sleep -Milliseconds 400
 [System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 700
-$edited = Get-Content -Raw -LiteralPath $path
-Assert ($edited -ne $text) "an unlocked note can be edited and saved"
-
-[System.Windows.Forms.SendKeys]::SendWait("^+l")
 Start-Sleep -Milliseconds 600
-$attrs3 = (Get-Item $path).Attributes
-Assert (($attrs3 -band [IO.FileAttributes]::ReadOnly) -ne 0) "Ctrl+Shift+L locks it again"
+Assert ((Get-Content -Raw -LiteralPath $path) -match "MYEDIT") "the open note can be edited"
+
+ClickAt $h 112 20
+Start-Sleep -Milliseconds 800
+Shot $h "02-warning"
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+Start-Sleep -Milliseconds 600
+Assert ((Get-Content -Raw -LiteralPath $path) -match "MYEDIT") "cancelling the warning leaves the note untouched"
+Assert ((EditorText $h) -match "MYEDIT") "cancelling keeps the editor as it was"
+
+ClickAt $h 112 20
+Start-Sleep -Milliseconds 800
+[System.Windows.Forms.SendKeys]::SendWait("%y")
+Start-Sleep -Milliseconds 900
+$fresh = Get-Content -Raw -LiteralPath $path
+Assert ($fresh -notmatch "MYEDIT") "confirming replaces the note with a fresh guide"
+Assert ($fresh -match "How to format") "the fresh copy is complete"
+Assert ((EditorText $h) -notmatch "MYEDIT") "the editor reloads the fresh copy"
+Shot $h "03-reloaded"
 
 $status1 = StatusText $h
 Write-Output ("status: " + $status1)
 Assert ($status1 -match "\d+ words") "status bar shows the word count"
-
-ClickAt $h 112 20
-Start-Sleep -Milliseconds 600
-Assert ((WindowTitle $h) -like "rNotes - Welcome*") ("the book button opens the guide: '" + (WindowTitle $h) + "'")
 
 ClickAt $h 82 20
 Start-Sleep -Milliseconds 700
@@ -157,11 +160,24 @@ Assert (Test-Path $path) "the book button recreates the guide"
 $text2 = Get-Content -Raw -LiteralPath $path
 Assert ($text2 -match "Welcome to rNotes" -and $text2 -match "How to format") "the recreated guide is complete"
 Assert ((WindowTitle $h) -like "rNotes - Welcome*") "the recreated guide opens"
-$attrs4 = (Get-Item $path).Attributes
-Assert (($attrs4 -band [IO.FileAttributes]::ReadOnly) -ne 0) "the recreated guide is read-only again"
 Shot $h "02-recreated"
 
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { $p.Kill() }
+
+# ---- a guide left read-only by an older build becomes editable again ------
+Set-Content -LiteralPath $path -Value "Hand edited`r`n===================" -NoNewline
+(Get-Item $path).Attributes = [IO.FileAttributes]::ReadOnly
+
+$p3 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
+$d = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $d) { $p3.Refresh(); if ($p3.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
+Start-Sleep -Milliseconds 800
+$attrs = (Get-Item $path).Attributes
+Assert (($attrs -band [IO.FileAttributes]::ReadOnly) -eq 0) "a read-only guide from an older build is unlocked at startup"
+Assert ((Get-Content -Raw -LiteralPath $path) -match "Hand edited") "unlocking does not rewrite the note"
+$p3.CloseMainWindow() | Out-Null
+if (-not $p3.WaitForExit(5000)) { $p3.Kill() }
+
 Write-Output ("fails=" + $script:fails)
 exit $script:fails

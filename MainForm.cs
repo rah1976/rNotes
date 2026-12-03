@@ -44,7 +44,6 @@ namespace rNotes
         private string _currentPath;
         private bool _loading;
         private bool _dirty;
-        private bool _readOnly;
         private int _wordCount;
         private string _message = "";
 
@@ -149,7 +148,7 @@ namespace rNotes
             _tips.SetToolTip(_btnNew, "New note (Ctrl+N)");
             _tips.SetToolTip(_btnSearch, "Search notes (Ctrl+F)");
             _tips.SetToolTip(_btnDelete, "Delete note");
-            _tips.SetToolTip(_btnWelcome, "Open the welcome note (recreates it if deleted)");
+            _tips.SetToolTip(_btnWelcome, "Open the welcome note (asks before replacing it)");
 
             _toolbar.Controls.Add(_btnNew);
             _toolbar.Controls.Add(_btnSearch);
@@ -392,6 +391,7 @@ namespace rNotes
                 WindowState = FormWindowState.Maximized;
             }
 
+            MigrateOldReadOnlyGuide();
             SeedFirstRun();
             SetMessage("");
             RefreshList(null, null);
@@ -405,6 +405,29 @@ namespace rNotes
 
         // ---------------------------------------------------------------- notes
 
+        /// <summary>
+        /// The guide used to be written read-only. Clearing that flag on an existing copy
+        /// keeps it editable now that the feature is gone; the note itself is left as is.
+        /// </summary>
+        private void MigrateOldReadOnlyGuide()
+        {
+            string welcome = Path.Combine(_store.Folder, "Welcome.md");
+            try
+            {
+                if (File.Exists(welcome) &&
+                    (File.GetAttributes(welcome) & FileAttributes.ReadOnly) == FileAttributes.ReadOnly)
+                {
+                    NoteStore.SetReadOnly(welcome, false);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
         private void SeedFirstRun()
         {
             if (_store.Paths().Count > 0)
@@ -412,15 +435,7 @@ namespace rNotes
                 return;
             }
 
-            string path = _store.CreateUnique("Welcome", NoteStore.WelcomeText());
-            try
-            {
-                NoteStore.SetReadOnly(path, true);
-            }
-            catch (IOException)
-            {
-                // The guide is still usable without the attribute; the editor decides from it.
-            }
+            _store.CreateUnique("Welcome", NoteStore.WelcomeText());
         }
 
         private void RefreshList(string filter, string selectPath)
@@ -548,14 +563,10 @@ namespace rNotes
             _autosave.Stop();
             _cfg.LastNote = path;
 
-            _readOnly = NoteStore.IsReadOnly(path);
-            _editor.ReadOnly = _readOnly;
-            _editor.BackColor = Theme.Editor;
-
             ShowEmptyState(false);
             RefreshWordCount();
             UpdateTitle();
-            SetMessage(_readOnly ? "Read-only note - Ctrl+Shift+L unlocks it" : "");
+            SetMessage("");
             UpdateCountReadout();
         }
 
@@ -622,8 +633,6 @@ namespace rNotes
                 _loading = false;
                 _editor.ClearUndo();
                 Text = "rNotes";
-                _readOnly = false;
-                _editor.ReadOnly = false;
                 ShowEmptyState(true);
                 RefreshWordCount();
             }
@@ -641,21 +650,47 @@ namespace rNotes
         private void ShowWelcomeNote()
         {
             string path = Path.Combine(_store.Folder, "Welcome.md");
-            bool created = false;
-            if (!File.Exists(path))
+            bool exists = File.Exists(path);
+
+            if (exists)
             {
-                try
+                DialogResult answer = MessageBox.Show(this,
+                    "The welcome note already exists. Reloading it puts a fresh copy in its place, "
+                    + "so any changes you made to that note are lost." + Environment.NewLine + Environment.NewLine
+                    + "Reload it now?",
+                    "Reload welcome note", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes)
                 {
-                    path = _store.CreateUnique("Welcome", null);
-                    _store.Write(path, NoteStore.WelcomeText());
-                    NoteStore.SetReadOnly(path, true);
-                    created = true;
-                }
-                catch (IOException ex)
-                {
-                    SetMessage("Could not create the welcome note: " + ex.Message);
                     return;
                 }
+            }
+
+            bool reloaded = exists;
+            try
+            {
+                if (exists)
+                {
+                    // A copy written by an earlier build may carry the read-only flag.
+                    if ((File.GetAttributes(path) & FileAttributes.ReadOnly) == FileAttributes.ReadOnly)
+                    {
+                        NoteStore.SetReadOnly(path, false);
+                    }
+                    _store.Write(path, NoteStore.WelcomeText());
+                }
+                else
+                {
+                    path = _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+                }
+            }
+            catch (IOException ex)
+            {
+                SetMessage("Could not write the welcome note: " + ex.Message);
+                return;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                SetMessage("Could not write the welcome note: " + ex.Message);
+                return;
             }
 
             _search.Clear();
@@ -665,10 +700,37 @@ namespace rNotes
             {
                 _list.SelectedIndex = index;
             }
-            OpenNote(path);
+
+            if (string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // The file changed underneath the open note; reload the editor from disk.
+                _loading = true;
+                try
+                {
+                    _editor.Text = _store.Read(path);
+                }
+                finally
+                {
+                    _loading = false;
+                }
+                _editor.SelectionStart = 0;
+                _editor.SelectionLength = 0;
+                _editor.ReformatNow();
+                _editor.ClearUndo();
+                _dirty = false;
+                _autosave.Stop();
+                ShowEmptyState(false);
+                RefreshWordCount();
+                UpdateTitle();
+            }
+            else
+            {
+                OpenNote(path);
+            }
+
             _editor.Focus();
             _editor.SelectionStart = 0;
-            SetMessage(created ? "Welcome note created" : "Welcome note reopened");
+            SetMessage(reloaded ? "Welcome note reloaded" : "Welcome note created");
         }
 
         private void OnSearchSubmit(object sender, EventArgs e)
@@ -718,7 +780,7 @@ namespace rNotes
 
         private void SaveCurrent(bool report)
         {
-            if (_currentPath == null || !_dirty || _readOnly)
+            if (_currentPath == null || !_dirty)
             {
                 return;
             }
@@ -858,7 +920,7 @@ namespace rNotes
                 Text = "rNotes";
                 return;
             }
-            Text = "rNotes - " + NoteStore.Title(_currentPath) + (_readOnly ? "  (read-only)" : "");
+            Text = "rNotes - " + NoteStore.Title(_currentPath);
         }
 
         private void UpdateCaretReadout()
@@ -944,43 +1006,6 @@ namespace rNotes
             _status.LeftText = text;
         }
 
-        private void ToggleReadOnly()
-        {
-            if (_currentPath == null)
-            {
-                return;
-            }
-
-            bool makeWritable = _readOnly;
-            if (!makeWritable)
-            {
-                // Locking keeps whatever has been typed; an unsaved edit must land first.
-                SaveCurrent(false);
-            }
-
-            try
-            {
-                NoteStore.SetReadOnly(_currentPath, !makeWritable);
-            }
-            catch (IOException ex)
-            {
-                SetMessage("Could not change the file attributes: " + ex.Message);
-                return;
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                SetMessage("Could not change the file attributes: " + ex.Message);
-                return;
-            }
-
-            _readOnly = !makeWritable;
-            _editor.ReadOnly = _readOnly;
-            UpdateTitle();
-            SetMessage(_readOnly
-                ? "Locked - this note is read-only (Ctrl+Shift+L unlocks)"
-                : "Unlocked - this note can be edited");
-        }
-
         private void OnFormKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.N)
@@ -992,12 +1017,6 @@ namespace rNotes
             else if (e.Control && e.KeyCode == Keys.F)
             {
                 _search.FocusInput();
-                e.SuppressKeyPress = true;
-                e.Handled = true;
-            }
-            else if (e.Control && e.Shift && e.KeyCode == Keys.L)
-            {
-                ToggleReadOnly();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }
