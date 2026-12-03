@@ -77,6 +77,7 @@ write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures):
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui-smoke.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/font-picker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/welcome.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/hover.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -85,5 +86,8 @@ and the restored size. `font-picker.ps1` measures that the font popup opens
 without freezing the UI, then checks the chosen font in the settings file, on the
 pill and after a restart. `welcome.ps1` checks the seeded guide, its markdown
 samples, the word count in the status bar, and that deleting it and pressing the
-book button brings it back. All three run against a copy of the exe in
+book button brings it back. `hover.ps1` sweeps the mouse down the note list and
+checks that the selection bar keeps its orange, only the row under the cursor is
+tinted, the rows it left are back to the window colour, and the strip under the
+last note stays background. All four run against a copy of the exe in
 `%TEMP%\...` so your own notes are never touched.

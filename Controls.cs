@@ -277,6 +277,8 @@ namespace rNotes
     /// <summary>Owner-drawn note list with the orange selection bar from the reference.</summary>
     internal sealed class NoteListBox : ListBox
     {
+        private const int WM_ERASEBKGND = 0x0014;
+
         private int _hot = -1;
 
         public NoteListBox()
@@ -290,6 +292,54 @@ namespace rNotes
             Font = new Font("Segoe UI", 9.75f);
             TabStop = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        }
+
+        /// <summary>
+        /// The list cannot double buffer itself: the native control erases its whole
+        /// background in one message and draws the rows in the next, so a repaint
+        /// flashes the orange selection bar back to the window colour. Every row
+        /// paints itself opaque, so only the strip under the last row needs erasing.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_ERASEBKGND)
+            {
+                FillBelowRows(m.WParam);
+                m.Result = (IntPtr)1;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void FillBelowRows(IntPtr hdc)
+        {
+            int visible = (ClientSize.Height + ItemHeight - 1) / ItemHeight;
+            int shown = Math.Max(0, Math.Min(Items.Count - TopIndex, visible));
+            int bottom = shown * ItemHeight;
+            if (bottom >= ClientSize.Height)
+            {
+                return;
+            }
+            using (Graphics g = Graphics.FromHdc(hdc))
+            using (var brush = new SolidBrush(BackColor))
+            {
+                g.FillRectangle(brush, 0, bottom, ClientSize.Width, ClientSize.Height - bottom);
+            }
+        }
+
+        /// <summary>Repainting just the rows whose colour changed keeps the rest of the
+        /// list, including the selection bar, untouched.</summary>
+        private void InvalidateRow(int index)
+        {
+            if (index < 0 || index >= Items.Count)
+            {
+                return;
+            }
+            Rectangle row = GetItemRectangle(index);
+            if (!row.IsEmpty)
+            {
+                Invalidate(row, false);
+            }
         }
 
         protected override void OnDrawItem(DrawItemEventArgs e)
@@ -333,8 +383,10 @@ namespace rNotes
             int idx = IndexFromPoint(e.Location);
             if (idx != _hot)
             {
+                int previous = _hot;
                 _hot = idx;
-                Invalidate();
+                InvalidateRow(previous);
+                InvalidateRow(idx);
             }
         }
 
@@ -343,8 +395,9 @@ namespace rNotes
             base.OnMouseLeave(e);
             if (_hot != -1)
             {
+                int previous = _hot;
                 _hot = -1;
-                Invalidate();
+                InvalidateRow(previous);
             }
         }
     }
