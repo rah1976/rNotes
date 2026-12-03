@@ -66,6 +66,8 @@ the left, the editor on the right.
   It runs in the Microsoft Edge WebView2 Runtime. The built-in editor works on
   its own; if the WebView2 files or runtime are missing, the app says so in the
   status bar and falls back to the built-in editor (and records that choice).
+  Monaco headings are bold and grow with their level (H1 to H4); a heading too
+  long to fit at a larger size stays at body size so its wrapping stays exact.
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
   wheel down to the previous one; the choice is written to `rnotes.cfg` when the
   wheel stops.

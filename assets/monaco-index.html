@@ -11,6 +11,13 @@
     #editor { position: absolute; inset: 0; }
     .rnotes-find-match { background-color: rgba(224, 87, 26, 0.24); border-radius: 2px; }
     .rnotes-find-current { background-color: rgba(224, 87, 26, 0.58); border-radius: 2px; }
+    .rnotes-bold { font-weight: 600; }
+    .rnotes-s145 { font-size: 1.45em !important; }
+    .rnotes-s135 { font-size: 1.35em !important; }
+    .rnotes-s125 { font-size: 1.25em !important; }
+    .rnotes-s115 { font-size: 1.15em !important; }
+    .rnotes-s112 { font-size: 1.12em !important; }
+    .rnotes-s105 { font-size: 1.05em !important; }
   </style>
 </head>
 <body>
@@ -31,6 +38,86 @@
       var suppress = false;
       var searchIds = [];
       var currentIds = [];
+      var headingIds = [];
+      var currentPx = 15.3;
+      var currentFamily = 'Segoe UI';
+      var lastContentWidth = -1;
+      var headingScales = [0, 1.45, 1.25, 1.12, 1.05, 1.0, 1.0];
+      var scaleClasses = { 1.45: 'rnotes-s145', 1.35: 'rnotes-s135', 1.25: 'rnotes-s125', 1.15: 'rnotes-s115', 1.12: 'rnotes-s112', 1.05: 'rnotes-s105' };
+      var measureCanvas = document.createElement('canvas');
+      var measureContext = measureCanvas.getContext('2d');
+
+      function fits(text, scale) {
+        var width = editor.getLayoutInfo().contentWidth - 14;
+        if (width <= 0) { return false; }
+        measureContext.font = '600 ' + (currentPx * scale).toFixed(1) + 'px "' + currentFamily + '"';
+        return measureContext.measureText(text).width <= width;
+      }
+
+      // Monaco's fontSize is CSS pixels; the app stores points like a WinForms
+      // font. 11.5 pt is 15.3 px at 96 dpi, so passing 11.5 straight through made
+      // the whole Monaco editor a third smaller than the built-in one.
+      function toPixels(points) {
+        return Math.round((points || 11.5) * 96 / 72 * 10) / 10;
+      }
+
+      function applyHeadings() {
+        if (!editor || !model) { return; }
+        lastContentWidth = editor.getLayoutInfo().contentWidth;
+        var lines = model.getLinesContent();
+        var levels = [];
+        var fence = false;
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          if (/^\s{0,3}(```|~~~)/.test(line)) {
+            fence = !fence;
+            continue;
+          }
+          if (fence) { continue; }
+          var match = /^\s{0,3}(#{1,6})\s+/.exec(line);
+          if (match) {
+            levels[i] = match[1].length;
+            continue;
+          }
+          if (i + 1 < lines.length && line.trim().length > 0) {
+            var underline = lines[i + 1];
+            if (/^\s{0,3}=+\s*$/.test(underline)) { levels[i] = 1; }
+            else if (/^\s{0,3}-{3,}\s*$/.test(underline)) { levels[i] = 2; }
+          }
+        }
+        var decorations = [];
+        for (var j = 0; j < levels.length; j++) {
+          if (!levels[j]) { continue; }
+          var text = lines[j];
+          if (!fits(text, 1.0)) {
+            continue;
+          }
+          var maxScale = headingScales[levels[j]];
+          var chosen = 0;
+          if (maxScale > 1.001) {
+            var candidates = [1.45, 1.35, 1.25, 1.12, 1.05];
+            for (var c = 0; c < candidates.length; c++) {
+              if (candidates[c] <= maxScale + 0.001 && fits(text, candidates[c])) {
+                chosen = candidates[c];
+                break;
+              }
+            }
+          }
+          var classes = 'rnotes-bold';
+          if (chosen) {
+            classes = scaleClasses[chosen] + ' rnotes-bold';
+          }
+          var options = { isWholeLine: true, inlineClassName: classes };
+          if (chosen) {
+            options.lineHeight = chosen;
+          }
+          decorations.push({
+            range: new monaco.Range(j + 1, 1, j + 1, text.length + 1),
+            options: options
+          });
+        }
+        headingIds = editor.deltaDecorations(headingIds, decorations);
+      }
 
       function clearSearch() {
         if (!editor) { return; }
@@ -102,7 +189,7 @@
           inherit: true,
           rules: [
             { token: '', foreground: 'd4d4d4' },
-            { token: 'keyword', foreground: '9eb6ff' },
+            { token: 'keyword', foreground: '9eb6ff', fontStyle: 'bold' },
             { token: 'string', foreground: '7e9e6a' },
             { token: 'comment', foreground: '767472' },
             { token: 'number', foreground: 'cea578' },
@@ -144,13 +231,15 @@
           model: model,
           theme: 'rnotes-dark',
           automaticLayout: true,
+          allowVariableLineHeights: true,
+          allowVariableFonts: true,
           wordWrap: 'on',
           wrappingIndent: 'same',
           minimap: { enabled: false },
           lineNumbers: 'on',
           glyphMargin: false,
           folding: true,
-          fontSize: 15,
+          fontSize: 15.3,
           fontFamily: 'Segoe UI',
           scrollBeyondLastLine: false,
           renderLineHighlight: 'line',
@@ -180,6 +269,13 @@
         model.onDidChangeContent(function () {
           if (!suppress) {
             post({ type: 'change', text: model.getValue() });
+          }
+          applyHeadings();
+        });
+        editor.onDidLayoutChange(function () {
+          var width = editor.getLayoutInfo().contentWidth;
+          if (Math.abs(width - lastContentWidth) > 1) {
+            applyHeadings();
           }
         });
         editor.onDidChangeCursorPosition(sendCursor);
@@ -214,24 +310,31 @@
               suppress = true;
               model.setValue(message.text || '');
               suppress = false;
+              currentPx = toPixels(message.size || 11.5);
+              currentFamily = message.family || 'Segoe UI';
               editor.updateOptions({
-                fontFamily: message.family || 'Segoe UI',
-                fontSize: message.size || 15,
+                fontFamily: currentFamily,
+                fontSize: currentPx,
                 readOnly: !!message.readOnly
               });
               clearSearch();
+              applyHeadings();
               break;
             case 'setText':
               suppress = true;
               model.setValue(message.text || '');
               suppress = false;
               clearSearch();
+              applyHeadings();
               break;
             case 'setFont':
+              currentPx = toPixels(message.size || 11.5);
+              currentFamily = message.family || 'Segoe UI';
               editor.updateOptions({
-                fontFamily: message.family || 'Segoe UI',
-                fontSize: message.size || 15
+                fontFamily: currentFamily,
+                fontSize: currentPx
               });
+              applyHeadings();
               break;
             case 'setReadOnly':
               editor.updateOptions({ readOnly: !!message.value });
@@ -265,6 +368,7 @@
         });
 
         sendCursor();
+        applyHeadings();
         post({ type: 'ready' });
       });
     })();
