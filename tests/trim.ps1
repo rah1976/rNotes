@@ -6,10 +6,11 @@ param(
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
 
 # On startup every note is read and whitespace at the very start of the file is
 # trimmed, so a note that was saved with blank lines or indentation before its
@@ -66,7 +67,7 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 $notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
-if (Test-Path (Join-Path $WorkDir "rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rnotes.cfg") -Force }
+if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)

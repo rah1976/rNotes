@@ -21,9 +21,10 @@ namespace rNotes
     }
 
     /// <summary>
-    /// Everything the app touches lives beside the exe: the exe, rnotes.cfg, and a
-    /// single rNotes folder holding the notes, exports, WebView2 assemblies and the
-    /// editor caches. A folder written by an older build is moved into it once.
+    /// Everything the app touches lives beside the exe: the exe and a single rNotes
+    /// folder. Inside it, notes\ and exports\ hold the user's files and lib\ holds
+    /// everything else (the settings file, the WebView2 assemblies and the editor
+    /// caches). A folder written by an older build is moved into place once.
     /// </summary>
     internal static class AppPaths
     {
@@ -42,59 +43,69 @@ namespace rNotes
             get { return Path.Combine(DataFolder, "notes"); }
         }
 
-        public static string ConfigFile
-        {
-            get { return Path.Combine(Root, "rnotes.cfg"); }
-        }
-
         public static string ExportsFolder
         {
             get { return Path.Combine(DataFolder, "exports"); }
         }
 
+        public static string LibFolder
+        {
+            get { return Path.Combine(DataFolder, "lib"); }
+        }
+
+        public static string ConfigFile
+        {
+            get { return Path.Combine(LibFolder, "cfg", "rnotes.cfg"); }
+        }
+
         public static string DllsFolder
         {
-            get { return Path.Combine(DataFolder, "dlls"); }
+            get { return Path.Combine(LibFolder, "dlls"); }
         }
 
         public static string EditorFolder
         {
-            get { return Path.Combine(DataFolder, "editor"); }
+            get { return Path.Combine(LibFolder, "editor"); }
         }
 
         public static string WebView2Folder
         {
-            get { return Path.Combine(DataFolder, "webview2"); }
+            get { return Path.Combine(LibFolder, "webview2"); }
         }
 
         /// <summary>
-        /// Moves the folders older builds kept beside the exe (notes\, exports\,
-        /// editor\, webview2\ and the WebView2 DLLs) into rNotes\, so an upgraded
-        /// portable folder shows one folder and keeps its notes. The editor caches
-        /// are disposable and are not carried over; a half-moved browser profile
-        /// costs more than the re-unpack it avoids.
+        /// Moves what older builds wrote beside the exe into the current layout:
+        /// notes\ and exports\ into rNotes\, the settings file into rNotes\lib\cfg\,
+        /// the WebView2 DLLs into rNotes\lib\dlls\ and the editor caches into
+        /// rNotes\lib\. A cache from an older layout is replaced rather than merged;
+        /// it is rebuilt on demand.
         /// </summary>
         public static void MigrateLegacyLayout()
         {
             string legacyNotes = Path.Combine(Root, "notes");
             bool hadLegacyNotes = Directory.Exists(legacyNotes);
 
-            try
-            {
-                Directory.CreateDirectory(DataFolder);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            EnsureFolder(DataFolder);
 
-            MoveLegacyFolder("notes", true);
-            MoveLegacyFolder("exports", true);
-            MoveLegacyFolder("editor", false);
-            MoveLegacyFolder("webview2", false);
-            MoveLegacyDlls();
+            // Notes and exports from an older layout join the two data folders.
+            MoveFolder(Path.Combine(Root, "notes"), NotesFolder, true);
+            MoveFolder(Path.Combine(Root, "exports"), ExportsFolder, true);
+
+            // The editor caches kept their own folders in the old layouts.
+            MoveFolder(Path.Combine(Root, "editor"), EditorFolder, false);
+            MoveFolder(Path.Combine(Root, "webview2"), WebView2Folder, false);
+            MoveFolder(Path.Combine(DataFolder, "editor"), EditorFolder, false);
+            MoveFolder(Path.Combine(DataFolder, "webview2"), WebView2Folder, false);
+
+            MoveDlls(Path.Combine(Root), false);
+            MoveDlls(Path.Combine(DataFolder, "dlls"), true);
+
+            MoveConfigFile();
+
+            // The rNotes folder always shows the same three folders.
+            EnsureFolder(NotesFolder);
+            EnsureFolder(ExportsFolder);
+            EnsureFolder(LibFolder);
 
             if (hadLegacyNotes)
             {
@@ -102,31 +113,44 @@ namespace rNotes
             }
         }
 
-        private static void MoveLegacyFolder(string name, bool keepContents)
+        private static void EnsureFolder(string folder)
         {
-            string source = Path.Combine(Root, name);
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private static void MoveFolder(string source, string target, bool merge)
+        {
             if (!Directory.Exists(source))
             {
                 return;
             }
 
-            string target = Path.Combine(DataFolder, name);
             try
             {
-                if (!keepContents)
-                {
-                    // editor\ and webview2\ are rebuilt on demand.
-                    Directory.Delete(source, true);
-                    return;
-                }
-
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
                 if (!Directory.Exists(target))
                 {
                     Directory.Move(source, target);
                     return;
                 }
 
-                // Both folders exist: take the files the new folder does not have,
+                if (!merge)
+                {
+                    // A cache: the current folder wins and this one is rebuilt.
+                    Directory.Delete(source, true);
+                    return;
+                }
+
+                // Both folders exist: take the files the target does not have,
                 // and leave anything that collides in place.
                 foreach (string file in Directory.GetFiles(source))
                 {
@@ -149,13 +173,8 @@ namespace rNotes
             }
         }
 
-        private static void MoveLegacyDlls()
+        private static void MoveDlls(string sourceFolder, bool removeWhenEmpty)
         {
-            if (!Directory.Exists(DllsFolder))
-            {
-                return;
-            }
-
             string[] files =
             {
                 "Microsoft.Web.WebView2.Core.dll",
@@ -166,12 +185,57 @@ namespace rNotes
             {
                 foreach (string name in files)
                 {
-                    string source = Path.Combine(Root, name);
+                    string source = Path.Combine(sourceFolder, name);
+                    if (!File.Exists(source))
+                    {
+                        continue;
+                    }
+
+                    Directory.CreateDirectory(DllsFolder);
                     string target = Path.Combine(DllsFolder, name);
-                    if (File.Exists(source) && !File.Exists(target))
+                    if (File.Exists(target))
+                    {
+                        File.Delete(source);
+                    }
+                    else
                     {
                         File.Move(source, target);
                     }
+                }
+
+                if (removeWhenEmpty && Directory.Exists(sourceFolder) &&
+                    Directory.GetFileSystemEntries(sourceFolder).Length == 0)
+                {
+                    Directory.Delete(sourceFolder, false);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private static void MoveConfigFile()
+        {
+            string source = Path.Combine(Root, "rnotes.cfg");
+            if (!File.Exists(source))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(ConfigFile));
+                if (File.Exists(ConfigFile))
+                {
+                    // The new location already holds this build's settings.
+                    File.Delete(source);
+                }
+                else
+                {
+                    File.Move(source, ConfigFile);
                 }
             }
             catch (IOException)

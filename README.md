@@ -70,15 +70,15 @@ the left, the editor on the right.
   Monaco headings are bold and grow with their level (H1 to H4); a heading too
   long to fit at a larger size stays at body size so its wrapping stays exact.
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
-  wheel down to the previous one; the choice is written to `rnotes.cfg` when the
-  wheel stops.
+  wheel down to the previous one; the choice is written to the settings file
+  (`rNotes\lib\cfg\rnotes.cfg`) when the wheel stops.
 - **Welcome guide**: seeded on first run as `Welcome to rNotes.md` with an example of
   every markdown feature and the characters needed to write it; the book button
   brings it back when you want it again.
 - **Current line marker**: a thin orange tick in the editor gutter, with the
   caret position and a live word count in the status bar.
 - **Resizable window** that remembers its size, position, maximised state and
-  sidebar width in `rnotes.cfg`.
+  sidebar width in the settings file.
 
 ## Portable by design
 
@@ -88,27 +88,30 @@ the one `rNotes` folder beside it:
 ```
 rNotes.exe
 rNotes.exe.config
-rnotes.cfg              settings (created on first run)
 rNotes\                 everything the app writes
   notes\                your notes as .md files
-  exports\              HTML and PDF exports (created on the first export)
-  dlls\                 WebView2 assemblies and its native loader
-  editor\               Monaco, unpacked on the first Monaco use
-  webview2\             the WebView2 browser profile, created on first use
+  exports\              HTML and PDF exports
+  lib\                  everything that is not a note or an export
+    cfg\rnotes.cfg      settings (created on first run)
+    dlls\               WebView2 assemblies and its native loader
+    editor\             Monaco, unpacked on the first Monaco use
+    webview2\           the WebView2 browser profile, created on first use
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
-`rnotes.cfg` only resets window size, font and editor preferences; deleting
-`rNotes\editor\` and `rNotes\webview2\` only costs a re-unpack and a fresh
-browser profile on the next Monaco start. The built-in editor needs only
-`rNotes.exe`; the Monaco option also needs `rNotes\dlls\` and the Edge WebView2
-Runtime. If the runtime is missing, install the Evergreen WebView2 Runtime from
-Microsoft (it is present on Windows 11 by default), or keep using the built-in
-editor.
+`rNotes\lib\cfg\rnotes.cfg` only resets window size, font and editor
+preferences; deleting `rNotes\lib\editor\` and `rNotes\lib\webview2\` only costs
+a re-unpack and a fresh browser profile on the next Monaco start. The built-in
+editor needs only `rNotes.exe`; the Monaco option also needs `rNotes\lib\dlls\`
+and the Edge WebView2 Runtime. If the runtime is missing, install the Evergreen
+WebView2 Runtime from Microsoft (it is present on Windows 11 by default), or
+keep using the built-in editor.
 
-A folder from an older build (`notes\`, `exports\`, `editor\`, `webview2\` and
-the WebView2 DLLs beside the exe) is moved into `rNotes\` on the first start, so
-upgrading keeps the notes and the last-open note.
+Folders from older layouts (`notes\`, `exports\`, `editor\`, `webview2\` and the
+WebView2 DLLs beside the exe, and the previous `rNotes\notes`, `rNotes\dlls`,
+`rNotes\editor` and `rNotes\webview2`) are moved into the current places on the
+first start, including the settings file, so upgrading keeps the notes and the
+last-open note.
 
 If the `notes` folder
 is removed while the app is running it is recreated on the next note; saves go
@@ -145,7 +148,7 @@ dotnet build rNotes.sln -c Release
 
 The build restores `Microsoft.Web.WebView2` and embeds the Monaco zip in the
 exe; the executable lands in `bin\Release\net481\` with the WebView2 DLLs in
-`rNotes\dlls\`. The build is x64 so the WebView2 loader matches the 64-bit
+`rNotes\lib\dlls\`. The build is x64 so the WebView2 loader matches the 64-bit
 browser runtime. Copy the whole folder, not just `rNotes.exe`, if Monaco should
 be available.
 

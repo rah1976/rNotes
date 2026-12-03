@@ -13,7 +13,7 @@ namespace rNotes
         Monaco
     }
 
-    /// <summary>Small key=value settings file kept next to the exe.</summary>
+    /// <summary>Small key=value settings file kept in rNotes\lib\cfg.</summary>
     internal sealed class AppSettings
     {
         public int WindowWidth = 940;
@@ -87,6 +87,9 @@ namespace rNotes
             string path = AppPaths.ConfigFile;
             try
             {
+                // The settings file lives in rNotes\lib\cfg, which may not exist
+                // yet on a fresh or repaired portable folder.
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var lines = new List<string>
                 {
                     "# rNotes settings - safe to delete, the app recreates it",

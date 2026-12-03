@@ -54,12 +54,13 @@
     <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
   </Target>
 
-  <!-- One folder beside the exe: rNotes\ holds the notes, exports and the WebView2
-       files. Program.cs resolves the assemblies from rNotes\dlls and points the
+  <!-- One folder beside the exe: rNotes\ holds notes\, exports\ and lib\. lib\
+       carries the WebView2 files, the settings file and the editor caches.
+       Program.cs resolves the assemblies from rNotes\lib\dlls and points the
        WebView2 loader there, so nothing else may be copied beside the exe. -->
   <Target Name="ArrangePortableLayout" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
-      <_DllFolder>$(TargetDir)rNotes\dlls</_DllFolder>
+      <_DllFolder>$(TargetDir)rNotes\lib\dlls</_DllFolder>
     </PropertyGroup>
     <ItemGroup>
       <_WebView2Output Include="$(TargetDir)Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(TargetDir)Microsoft.Web.WebView2.Core.dll')" />

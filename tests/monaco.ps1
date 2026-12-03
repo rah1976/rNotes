@@ -185,20 +185,21 @@ function Prepare-Folder($dir, $copyRuntime) {
     Get-ChildItem -Path $exeDir | ForEach-Object {
       Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
     }
-    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\editor", "rNotes\webview2", "rnotes.cfg", "monaco-preview.png")) {
+    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
       $p = Join-Path $dir $junk
       if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
   } else {
     Copy-Item -Path $Exe -Destination (Join-Path $dir "rNotes.exe") -Force
   }
+  New-Item -ItemType Directory -Path (Join-Path $dir "rNotes\lib\cfg") -Force | Out-Null
 }
 
 # ---------------------------------------------------------------- main run
 Prepare-Folder $WorkDir $true
 $notes = Join-Path $WorkDir "rNotes\notes"
 New-Item -ItemType Directory -Path $notes | Out-Null
-$cfgPath = Join-Path $WorkDir "rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $alphaPath = Join-Path $notes "Alpha.md"
 $betaPath = Join-Path $notes "Beta.md"
@@ -333,7 +334,7 @@ Prepare-Folder $missingDir $false
 New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes/notes/Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
-[System.IO.File]::WriteAllText((Join-Path $missingDir "rnotes.cfg"),
+[System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg"),
   "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)
 $p = Start-App $missingDir
 $h = $p.MainWindowHandle
@@ -342,7 +343,7 @@ $status = StatusText $h
 Assert (-not $p.HasExited) "the app still runs when the WebView2 files are missing"
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the note opens in the fallback editor"
 Assert ($status -match "unavailable") ("the status bar says Monaco is unavailable ('" + $status + "')")
-$cfg = Cfg (Join-Path $missingDir "rnotes.cfg")
+$cfg = Cfg (Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg")
 Assert ($cfg["editor"] -eq "builtin") ("the fallback is remembered as editor=builtin (" + $cfg["editor"] + ")")
 Stop-App $p
 

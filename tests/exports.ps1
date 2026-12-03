@@ -6,10 +6,11 @@ param(
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
 
 # The two editor toolbar icons write the open note to the exports folder beside
 # the exe: a standalone HTML page and a PDF. The notes folder must be untouched.
@@ -115,7 +116,7 @@ foreach ($dir in @($notes, $exports)) {
   if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 }
 New-Item -ItemType Directory -Path $notes | Out-Null
-$cfgPath = Join-Path $WorkDir "rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
@@ -148,7 +149,7 @@ if ($dialog -ne [IntPtr]::Zero) {
 }
 Start-Sleep -Milliseconds 900
 $htmlPath = Join-Path $exports "Alpha.html"
-Assert (Test-Path $exports) "the exports folder is created beside the exe"
+Assert (Test-Path $exports) "the exports folder is created under rNotes"
 Assert (Test-Path $htmlPath) "the HTML icon writes exports\\Alpha.html"
 if (Test-Path $htmlPath) {
   $html = [System.IO.File]::ReadAllText($htmlPath)

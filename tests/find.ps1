@@ -6,10 +6,11 @@ param(
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2")) {
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
 
 # The editor toolbar has its own search box for the open note. Ctrl+Shift+F
 # focuses it; typing highlights every match, Enter/F3 moves to the next one,
@@ -84,7 +85,7 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 $notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
-$cfgPath = Join-Path $WorkDir "rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
