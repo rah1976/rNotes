@@ -662,7 +662,9 @@ namespace rNotes
                 "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n" +
                 "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n" +
                 "- The icons above the editor export this note as HTML or PDF into the exports folder\r\n" +
-                "- Ctrl+Shift+F searches inside this note; Enter next, Shift+Enter previous, Esc clears\r\n";
+                "- Exporting asks whether you want light or dark colors\r\n" +
+                "- Ctrl+Shift+F searches inside this note; Enter or F3 next, Shift+Enter previous, Esc clears\r\n" +
+                "- The X in a search box clears it; the sidebar X shows every note again\r\n";
         }
     }
 }

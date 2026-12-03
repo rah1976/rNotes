@@ -15,16 +15,24 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public class EX {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public delegate bool EnumProc(IntPtr h, IntPtr p);
   public static void Activate(IntPtr h) {
     IntPtr fg = GetForegroundWindow();
     uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
@@ -41,6 +49,18 @@ public class EX {
     System.Threading.Thread.Sleep(70);
     mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
     System.Threading.Thread.Sleep(450);
+  }
+  public static IntPtr Find(int pid, string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint wpid; GetWindowThreadProcessId(h, out wpid);
+      if (wpid == (uint)pid && IsWindowVisible(h)) {
+        var s = new StringBuilder(256); GetWindowText(h, s, 256);
+        if (s.ToString() == title) { found = h; return false; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
   }
 }
 "@
@@ -88,12 +108,30 @@ $h = $p.MainWindowHandle
 
 # ---------------------------------------------------------------- HTML
 [EX]::Click($h, 215, 20)
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds 600
+$dialog = [EX]::Find($p.Id, "Export note")
+Assert ($dialog -ne [IntPtr]::Zero) "the HTML export opens the theme dialog"
+if ($dialog -ne [IntPtr]::Zero) {
+  $mr = New-Object EX+RECT
+  $dr = New-Object EX+RECT
+  [EX]::GetWindowRect($h, [ref]$mr) | Out-Null
+  [EX]::GetWindowRect($dialog, [ref]$dr) | Out-Null
+  $mcx = ($mr.Left + $mr.Right) / 2
+  $mcy = ($mr.Top + $mr.Bottom) / 2
+  $dcx = ($dr.Left + $dr.Right) / 2
+  $dcy = ($dr.Top + $dr.Bottom) / 2
+  Assert (([Math]::Abs($mcx - $dcx) -le 2) -and ([Math]::Abs($mcy - $dcy) -le 2)) ("the theme dialog is centred on the main window (" + $mcx + "," + $mcy + " vs " + $dcx + "," + $dcy + ")")
+  [EX]::Activate($dialog)
+  [System.Windows.Forms.SendKeys]::SendWait("l")
+}
+Start-Sleep -Milliseconds 900
 $htmlPath = Join-Path $exports "Alpha.html"
 Assert (Test-Path $exports) "the exports folder is created beside the exe"
 Assert (Test-Path $htmlPath) "the HTML icon writes exports\\Alpha.html"
 if (Test-Path $htmlPath) {
   $html = [System.IO.File]::ReadAllText($htmlPath)
+  Assert ($html -match "background:#fff") "the light HTML export uses the light background"
+  Assert ($html -match "color:#222") "the light HTML export uses dark text"
   Assert ($html -match "<h1>Alpha</h1>") "HTML renders the setext title as h1"
   Assert ($html -match "<strong>bold</strong>") "HTML renders bold"
   Assert ($html -match "<em>italic</em>") "HTML renders italic"
@@ -107,9 +145,33 @@ if (Test-Path $htmlPath) {
   Assert ($html -match "<meta charset=`"utf-8`">") "HTML declares UTF-8"
 }
 
+# Re-export the HTML with the dark theme and check its stylesheet.
+[EX]::Click($h, 215, 20)
+Start-Sleep -Milliseconds 600
+$dialog = [EX]::Find($p.Id, "Export note")
+Assert ($dialog -ne [IntPtr]::Zero) "the second HTML export opens the theme dialog"
+if ($dialog -ne [IntPtr]::Zero) {
+  [EX]::Activate($dialog)
+  [System.Windows.Forms.SendKeys]::SendWait("d")
+}
+Start-Sleep -Milliseconds 900
+if (Test-Path $htmlPath) {
+  $htmlDark = [System.IO.File]::ReadAllText($htmlPath)
+  Assert ($htmlDark -match "background:#201f1f") "the dark HTML export uses the dark background"
+  Assert ($htmlDark -match "color:#d4d4d4") "the dark HTML export uses light text"
+  Assert ($htmlDark -match "color:#9eb6ff") "the dark HTML export uses light headings"
+}
+
 # ---------------------------------------------------------------- PDF
 [EX]::Click($h, 245, 20)
-Start-Sleep -Milliseconds 900
+Start-Sleep -Milliseconds 600
+$dialog = [EX]::Find($p.Id, "Export note")
+Assert ($dialog -ne [IntPtr]::Zero) "the PDF export opens the theme dialog"
+if ($dialog -ne [IntPtr]::Zero) {
+  [EX]::Activate($dialog)
+  [System.Windows.Forms.SendKeys]::SendWait("d")
+}
+Start-Sleep -Milliseconds 1000
 $pdfPath = Join-Path $exports "Alpha.pdf"
 Assert (Test-Path $pdfPath) "the PDF icon writes exports\\Alpha.pdf"
 if (Test-Path $pdfPath) {
@@ -121,6 +183,9 @@ if (Test-Path $pdfPath) {
   Assert ($pdf -match "/Type /Page") "the PDF has a page object"
   Assert ($pdf -match "/BaseFont /Helvetica") "the PDF uses a built-in Helvetica font"
   Assert ($pdf -match "/BaseFont /Courier") "the PDF uses a built-in Courier font"
+  Assert ($pdf -match "0.125 0.122 0.122 rg") "the dark PDF paints the dark page background"
+  Assert ($pdf -match "0 0 612 792 re f") "the dark background covers the page"
+  Assert ($pdf -match "0.831 0.831 0.831 rg") "the dark PDF uses light body text"
   $marker = "startxref`n"
   $start = $pdf.LastIndexOf($marker)
   Assert ($start -gt 0) "the PDF has a startxref"

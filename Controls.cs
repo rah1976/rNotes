@@ -69,6 +69,18 @@ namespace rNotes
             base.OnMouseUp(e);
         }
 
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -177,6 +189,7 @@ namespace rNotes
         private readonly Font _regularFont = new Font("Segoe UI", 9.75f, FontStyle.Regular);
         private readonly string _cue;
         private bool _focused;
+        private bool _clearHot;
 
         public event EventHandler QueryChanged;
         public event EventHandler Submit;
@@ -196,6 +209,28 @@ namespace rNotes
                 _box.BackColor = Theme.Window;
                 _box.ForeColor = Theme.Text;
             }
+            UpdateBoxLayout();
+            Invalidate();
+        }
+
+        private Rectangle ClearBounds
+        {
+            get { return new Rectangle(Width - 28, 0, 28, Height); }
+        }
+
+        /// <summary>
+        /// The text box leaves room for the clear X only when there is text to clear.
+        /// An empty box keeps its full width so the longer cue text still fits.
+        /// </summary>
+        private void UpdateBoxLayout()
+        {
+            if (_box == null)
+            {
+                return;
+            }
+            int h = _box.PreferredHeight;
+            int right = _box.TextLength == 0 ? 10 : 30;
+            _box.SetBounds(30, Math.Max(2, (Height - h) / 2), Math.Max(10, Width - 30 - right), h);
         }
 
         public NoteSearchBox()
@@ -284,6 +319,7 @@ namespace rNotes
         public void Clear()
         {
             _box.Clear();
+            Invalidate();
         }
 
         public void FocusInput()
@@ -295,11 +331,43 @@ namespace rNotes
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (_box != null)
+            UpdateBoxLayout();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool hot = Enabled && _box.TextLength > 0 && ClearBounds.Contains(e.Location);
+            if (hot != _clearHot)
             {
-                int h = _box.PreferredHeight;
-                _box.SetBounds(30, Math.Max(2, (Height - h) / 2), Math.Max(10, Width - 40), h);
+                _clearHot = hot;
+                Invalidate(ClearBounds);
             }
+            Cursor = hot ? Cursors.Hand : Cursors.Default;
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_clearHot)
+            {
+                _clearHot = false;
+                Cursor = Cursors.Default;
+                Invalidate(ClearBounds);
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled &&
+                _box.TextLength > 0 && ClearBounds.Contains(e.Location))
+            {
+                _box.Clear();
+                _box.Focus();
+                Invalidate();
+                return;
+            }
+            base.OnMouseDown(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -328,6 +396,19 @@ namespace rNotes
                 float cy = Height / 2f;
                 g.DrawEllipse(pen, 10f, cy - 4.7f, 7f, 7f);
                 g.DrawLine(pen, 16f, cy + 1.6f, 18.5f, cy + 4f);
+            }
+
+            if (Enabled && _box.TextLength > 0)
+            {
+                using (var pen = new Pen(_clearHot ? Theme.Text : Theme.Muted, 1.3f))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    float x = Width - 15f;
+                    float y = Height / 2f;
+                    g.DrawLine(pen, x - 3.5f, y - 3.5f, x + 3.5f, y + 3.5f);
+                    g.DrawLine(pen, x + 3.5f, y - 3.5f, x - 3.5f, y + 3.5f);
+                }
             }
         }
     }
@@ -488,7 +569,7 @@ namespace rNotes
             TabStop = false;
             ShowGlyph = true;
             BackColor = Theme.Window;
-            Font = new Font("Segoe UI", 8.75f);
+            Font = Theme.PillFont;
         }
 
         protected override void OnTextChanged(EventArgs e)
@@ -563,6 +644,11 @@ namespace rNotes
                     g.DrawLine(pen, x - 3f, y - 2f, x, y + 1.5f);
                     g.DrawLine(pen, x + 3f, y - 2f, x, y + 1.5f);
                 }
+            }
+
+            if (Focused)
+            {
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(3, 3, Width - 6, Height - 6), fg, Theme.Field);
             }
         }
     }

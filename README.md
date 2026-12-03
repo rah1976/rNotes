@@ -32,14 +32,18 @@ the left, the editor on the right.
   button that opens the welcome guide (recreating it if it was deleted), and a gear
   button that opens the settings window.
 - **Editor toolbar**: two export icons above the editor write the open note as a
-  standalone HTML page or a PDF into the `exports` folder beside the exe. The HTML
-  export keeps headings, lists, quotes, code blocks, links and inline formatting;
-  the PDF export lays the same structure out on Letter pages with built-in fonts.
-  The PDF uses WinAnsi text, so characters outside that range become `?`; the HTML
-  export keeps full UTF-8.
+  standalone HTML page or a PDF into the `exports` folder beside the exe. A small
+  dialog centred on the main window asks whether the export should use light or
+  dark colours, and the chosen scheme is written into the file. The HTML export
+  keeps headings, lists, quotes, code blocks, links and inline formatting; the PDF
+  export lays the same structure out on Letter pages with built-in fonts. The PDF
+  uses WinAnsi text, so characters outside that range become `?`; the HTML export
+  keeps full UTF-8.
 - **Search in the note**: the box at the right of the editor toolbar highlights
-  every match in the open note, with the current match stronger. Enter moves to the
-  next match, Shift+Enter to the previous one, and Escape clears the search.
+  every match in the open note, with the current match stronger. Enter or F3 moves
+  to the next match, Shift+Enter to the previous one, and Escape or the X clears
+  the search. The sidebar search box has the same X, which clears the filter and
+  shows every note again.
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
@@ -93,6 +97,7 @@ note.
 | `Shift+Enter` in the in-note search | Previous match |
 | `Esc` in the in-note search | Clear the search |
 | `F3` | Next match, or focus the in-note search |
+| `X` in either search box | Clear the search |
 | `Enter` in search | Open the match, or create a note |
 | `Esc` in search | Clear the filter |
 | `Enter` in the list | Move focus into the editor |
@@ -170,8 +175,10 @@ keeps the window and its text, and that the edit saves once the lock is gone.
 the settings window's centre matches the main window's centre on repeated opens.
 `long-name.ps1` gives a note a 300-character first line and checks that the startup
 scan and an autosave both produce a 250-character file name without truncating the
-note text. `exports.ps1` clicks both editor export icons and checks the HTML
-structure and the PDF header, page objects, fonts and xref, plus that the note file
-is untouched. `find.ps1` drives the in-note search: match counts, Enter and
-Shift+Enter navigation, the no-match message and Escape. All fifteen run against a
-copy of the exe in `%TEMP%\...` so your own notes are never touched.
+note text. `exports.ps1` clicks both editor export icons, checks that the theme
+dialog is centred, chooses light for HTML and dark for PDF, and checks the HTML
+structure, the PDF header, page objects, fonts, dark background and xref, plus that
+the note file is untouched. `find.ps1` drives both search boxes: the sidebar filter
+and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
+no-match message and Escape. All fifteen run against a copy of the exe in
+`%TEMP%\...` so your own notes are never touched.

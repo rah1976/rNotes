@@ -1216,11 +1216,7 @@ namespace rNotes
 
             // The window is reused and hidden, so WinForms' CenterParent only ran on
             // its first show. Center it on the main window's current bounds each time.
-            Rectangle owner = Bounds;
-            _settingsForm.StartPosition = FormStartPosition.Manual;
-            _settingsForm.Location = new Point(
-                owner.Left + (owner.Width - _settingsForm.Width) / 2,
-                owner.Top + (owner.Height - _settingsForm.Height) / 2);
+            CenterOnMain(_settingsForm);
             _settingsForm.Show(this);
         }
 
@@ -1383,17 +1379,38 @@ namespace rNotes
                 return;
             }
 
-            try
+            using (var dialog = new ExportThemeForm())
             {
-                string path = html
-                    ? NoteExporter.ExportHtml(NoteStore.Title(_currentPath), _editor.Text)
-                    : NoteExporter.ExportPdf(NoteStore.Title(_currentPath), _editor.Text);
-                SetMessage("Exported " + Path.GetFileName(path) + " to the exports folder");
+                CenterOnMain(dialog);
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                bool dark = dialog.Dark;
+                try
+                {
+                    string path = html
+                        ? NoteExporter.ExportHtml(NoteStore.Title(_currentPath), _editor.Text, dark)
+                        : NoteExporter.ExportPdf(NoteStore.Title(_currentPath), _editor.Text, dark);
+                    SetMessage("Exported " + Path.GetFileName(path) + " to the exports folder (" +
+                        (dark ? "dark" : "light") + ")");
+                }
+                catch (Exception ex)
+                {
+                    SetMessage("Could not export note: " + ex.Message);
+                }
             }
-            catch (Exception ex)
-            {
-                SetMessage("Could not export note: " + ex.Message);
-            }
+        }
+
+        /// <summary>Centres a dialog on the main window's current bounds.</summary>
+        private void CenterOnMain(Form dialog)
+        {
+            Rectangle owner = Bounds;
+            dialog.StartPosition = FormStartPosition.Manual;
+            dialog.Location = new Point(
+                owner.Left + (owner.Width - dialog.Width) / 2,
+                owner.Top + (owner.Height - dialog.Height) / 2);
         }
 
         private void UpdateEditorTools()

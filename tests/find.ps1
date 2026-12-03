@@ -4,8 +4,9 @@ param(
 )
 
 # The editor toolbar has its own search box for the open note. Ctrl+Shift+F
-# focuses it; typing highlights every match, Enter moves to the next one,
-# Shift+Enter to the previous one, and Escape clears the search.
+# focuses it; typing highlights every match, Enter/F3 moves to the next one,
+# Shift+Enter to the previous one, and Escape or the X clears the search.
+# The sidebar search box has its own X that clears the filter and shows all notes.
 
 $ErrorActionPreference = "Stop"
 
@@ -22,12 +23,26 @@ public class FN {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   public static void Activate(IntPtr h) {
     IntPtr fg = GetForegroundWindow();
     uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
     uint mt = GetCurrentThreadId();
     AttachThreadInput(mt, ft, true); SetForegroundWindow(h); AttachThreadInput(mt, ft, false);
     System.Threading.Thread.Sleep(350);
+  }
+  public static void Click(IntPtr h, int x, int y) {
+    POINT p = new POINT(); p.X = x; p.Y = y;
+    ClientToScreen(h, ref p);
+    SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(120);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(70);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(400);
   }
 }
 "@
@@ -42,6 +57,10 @@ function StatusText($h) {
   $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
   $bar = $all | Where-Object { $_.Current.Name -match "words" } | Select-Object -First 1
   if ($bar) { return $bar.Current.Name } else { return "" }
+}
+
+function PositionText($status) {
+  if ($status -match "(\d+:\d+)") { return $matches[1] } else { return "" }
 }
 
 function Start-App {
@@ -61,54 +80,90 @@ $cfgPath = Join-Path $WorkDir "rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
 Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
 
-$body = "one alpha two alpha three"
-$text = "Alpha`r`n=====`r`n`r`n$body`r`n"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$notePath = Join-Path $notes "Alpha.md"
-[System.IO.File]::WriteAllText($notePath, $text, $utf8)
+$alphaText = "Alpha`r`n=====`r`n`r`none alpha two alpha three`r`n"
+$betaText = "Beta`r`n====`r`n`r`nbody beta`r`n"
+$alphaPath = Join-Path $notes "Alpha.md"
+$betaPath = Join-Path $notes "Beta.md"
+[System.IO.File]::WriteAllText($alphaPath, $alphaText, $utf8)
+[System.IO.File]::WriteAllText($betaPath, $betaText, $utf8)
 
 $p = Start-App
 $h = $p.MainWindowHandle
 [FN]::Activate($h)
-Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the note opens ('" + $p.MainWindowTitle + "')")
+Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the first note opens ('" + $p.MainWindowTitle + "')")
 
-# ---------------------------------------------------------------- find box
+# ---------------------------------------------------------------- sidebar X
+[System.Windows.Forms.SendKeys]::SendWait("^f")
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("Al")
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert ($status -match "1 note") ("the sidebar search filters to Alpha ('" + $status + "')")
+
+[FN]::Click($h, 168, 60)
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert ($status -match "2 notes") ("the sidebar X clears the filter and shows both notes ('" + $status + "')")
+Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "clearing the sidebar search leaves the open note alone"
+
+# ---------------------------------------------------------------- in-note search
 [System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 400
 [System.Windows.Forms.SendKeys]::SendWait("alpha")
 Start-Sleep -Milliseconds 800
 $status = StatusText $h
 Assert ($status -match "3 matches") ("the in-note search counts the title and body matches ('" + $status + "')")
-Assert ($status -match "1 note") "the note list is not filtered by the in-note search"
+Assert ($status -match "2 notes") "the note list is not filtered by the in-note search"
 
 # Enter walks forward; Shift+Enter walks back. The count stays the same.
+$before = PositionText (StatusText $h)
 [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 Start-Sleep -Milliseconds 400
 $status = StatusText $h
 Assert ($status -match "3 matches") ("Enter keeps the match count ('" + $status + "')")
-[System.Windows.Forms.SendKeys]::SendWait("+{ENTER}")
+Assert ((PositionText $status) -ne $before) ("Enter moves to the next match (" + $before + " -> " + (PositionText $status) + ")")
+
+# F3 is the find-next key even when the editor, not the search box, has focus.
+[FN]::Click($h, 600, 340)
+Start-Sleep -Milliseconds 300
+$before = PositionText (StatusText $h)
+[System.Windows.Forms.SendKeys]::SendWait("{F3}")
 Start-Sleep -Milliseconds 400
 $status = StatusText $h
-Assert ($status -match "3 matches") ("Shift+Enter keeps the match count ('" + $status + "')")
+Assert ($status -match "3 matches") ("F3 keeps the match count ('" + $status + "')")
+Assert ((PositionText $status) -ne $before) ("F3 moves to the next match from the editor (" + $before + " -> " + (PositionText $status) + ")")
+
+[System.Windows.Forms.SendKeys]::SendWait("+{F3}")
+Start-Sleep -Milliseconds 400
+$status = StatusText $h
+Assert ($status -match "3 matches") ("Shift+F3 keeps the match count ('" + $status + "')")
+
+# ---------------------------------------------------------------- in-note X
+[FN]::Click($h, 918, 20)
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert (-not ($status -match "matches")) ("the in-note X clears the search ('" + $status + "')")
+Assert ($status -match "2 notes") "clearing the in-note search leaves the list alone"
 
 # ---------------------------------------------------------------- no match
-[System.Windows.Forms.SendKeys]::SendWait("^a")
-Start-Sleep -Milliseconds 150
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
+Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait("zebra")
 Start-Sleep -Milliseconds 800
 $status = StatusText $h
 Assert ($status -match "No matches") ("a term with no hits says so ('" + $status + "')")
 
-# ---------------------------------------------------------------- clear
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Milliseconds 600
 $status = StatusText $h
 Assert (-not ($status -match "matches")) ("Escape clears the search status ('" + $status + "')")
 Assert (-not $p.HasExited) "the app is still running"
 
-$after = [System.IO.File]::ReadAllText($notePath)
-Assert ($after -eq $text) "searching leaves the note text alone"
-Assert (@(Get-ChildItem $notes -Filter "*.md").Count -eq 1) "searching creates no files"
+$afterAlpha = [System.IO.File]::ReadAllText($alphaPath)
+$afterBeta = [System.IO.File]::ReadAllText($betaPath)
+Assert ($afterAlpha -eq $alphaText -and $afterBeta -eq $betaText) "searching leaves the notes alone"
+Assert (@(Get-ChildItem $notes -Filter "*.md").Count -eq 2) "searching creates no files"
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the note stays open ('" + $p.MainWindowTitle + "')")
 
 $p.CloseMainWindow() | Out-Null

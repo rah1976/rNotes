@@ -34,6 +34,10 @@ namespace rNotes
         /// </summary>
         public static readonly Font MenuFont = new Font("Segoe UI", 9.5f);
 
+        /// <summary>Shared faces for the export dialog and the small pill buttons.</summary>
+        public static readonly Font DialogTitleFont = new Font("Segoe UI", 11f);
+        public static readonly Font PillFont = new Font("Segoe UI", 8.75f);
+
         public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
         {
             int d = radius * 2;

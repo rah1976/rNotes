@@ -16,8 +16,8 @@ namespace rNotes
     {
         private static readonly Encoding WinAnsi = Encoding.GetEncoding(1252);
 
-        private const string HtmlCss =
-            "body{font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#222;" +
+        private const string LightCss =
+            "body{font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#222;background:#fff;" +
             "max-width:820px;margin:40px auto;padding:0 24px;}" +
             "h1,h2,h3,h4,h5,h6{color:#111;line-height:1.25;}" +
             "h1{font-size:2em;border-bottom:1px solid #ddd;padding-bottom:.2em;}" +
@@ -30,17 +30,31 @@ namespace rNotes
             "blockquote{border-left:4px solid #ddd;margin-left:0;padding-left:12px;color:#555;}" +
             "a{color:#0b62c4;}ul,ol{padding-left:24px;}";
 
-        public static string ExportHtml(string title, string markdown)
+        private const string DarkCss =
+            "body{font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#d4d4d4;background:#201f1f;" +
+            "max-width:820px;margin:40px auto;padding:0 24px;}" +
+            "h1,h2,h3,h4,h5,h6{color:#9eb6ff;line-height:1.25;}" +
+            "h1{font-size:2em;border-bottom:1px solid #3a3939;padding-bottom:.2em;}" +
+            "h2{font-size:1.5em;border-bottom:1px solid #333;padding-bottom:.15em;}" +
+            "h3{font-size:1.25em;}h4{font-size:1.1em;}h5,h6{font-size:1em;}" +
+            "code{background:#2a2929;padding:2px 4px;border-radius:3px;color:#ce9178;" +
+            "font-family:Consolas,'Courier New',monospace;font-size:.92em;}" +
+            "pre{background:#262525;padding:12px;overflow:auto;border-radius:4px;}" +
+            "pre code{background:none;padding:0;color:#7e9e6a;}" +
+            "blockquote{border-left:4px solid #3a3939;margin-left:0;padding-left:12px;color:#a0a0a0;}" +
+            "a{color:#67a3e8;}ul,ol{padding-left:24px;}";
+
+        public static string ExportHtml(string title, string markdown, bool dark)
         {
             string path = ExportPath(title, ".html");
-            File.WriteAllText(path, BuildHtml(title, markdown), new UTF8Encoding(false));
+            File.WriteAllText(path, BuildHtml(title, markdown, dark), new UTF8Encoding(false));
             return path;
         }
 
-        public static string ExportPdf(string title, string markdown)
+        public static string ExportPdf(string title, string markdown, bool dark)
         {
             string path = ExportPath(title, ".pdf");
-            File.WriteAllBytes(path, BuildPdf(markdown));
+            File.WriteAllBytes(path, BuildPdf(markdown, dark));
             return path;
         }
 
@@ -66,14 +80,18 @@ namespace rNotes
 
         // ------------------------------------------------------------- HTML
 
-        private static string BuildHtml(string title, string markdown)
+        private static string BuildHtml(string title, string markdown, bool dark)
         {
             var sb = new StringBuilder();
             sb.Append("<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n");
             sb.Append("<meta charset=\"utf-8\">\r\n");
             sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\r\n");
+            if (dark)
+            {
+                sb.Append("<meta name=\"color-scheme\" content=\"dark\">\r\n");
+            }
             sb.Append("<title>").Append(Escape(title ?? "")).Append("</title>\r\n");
-            sb.Append("<style>\r\n").Append(HtmlCss).Append("\r\n</style>\r\n");
+            sb.Append("<style>\r\n").Append(dark ? DarkCss : LightCss).Append("\r\n</style>\r\n");
             sb.Append("</head>\r\n<body>\r\n");
             RenderHtmlBlocks(sb, ParseBlocks(markdown));
             sb.Append("</body>\r\n</html>\r\n");
@@ -221,13 +239,17 @@ namespace rNotes
 
         // -------------------------------------------------------------- PDF
 
-        private static byte[] BuildPdf(string markdown)
+        private static byte[] BuildPdf(string markdown, bool dark)
         {
             List<Block> blocks = ParseBlocks(markdown);
             var measurer = new TextMeasurer();
             try
             {
-                var writer = new PdfPageWriter(612, 792);
+                var writer = new PdfPageWriter(612, 792, dark);
+                Color headingColor = dark ? Color.FromArgb(158, 182, 255) : Color.FromArgb(17, 17, 17);
+                Color bodyColor = dark ? Color.FromArgb(212, 212, 212) : Color.FromArgb(34, 34, 34);
+                Color quoteColor = dark ? Color.FromArgb(160, 160, 160) : Color.FromArgb(85, 85, 85);
+                Color codeColor = dark ? Color.FromArgb(126, 158, 106) : Color.FromArgb(40, 40, 40);
                 double y = 738;
                 foreach (Block block in blocks)
                 {
@@ -238,6 +260,7 @@ namespace rNotes
                     string family = "Arial";
                     FontStyle style = FontStyle.Regular;
                     string prefix = null;
+                    Color color = bodyColor;
 
                     switch (block.Kind)
                     {
@@ -246,6 +269,7 @@ namespace rNotes
                             before = block.Level == 1 ? 14 : 10;
                             after = 6;
                             style = FontStyle.Bold;
+                            color = headingColor;
                             break;
                         case BlockKind.Paragraph:
                             size = 11;
@@ -272,6 +296,7 @@ namespace rNotes
                             after = 6;
                             indent = 14;
                             style = FontStyle.Italic;
+                            color = quoteColor;
                             break;
                         case BlockKind.Code:
                             size = 9;
@@ -279,6 +304,7 @@ namespace rNotes
                             after = 8;
                             indent = 8;
                             family = "Courier New";
+                            color = codeColor;
                             break;
                         default:
                             size = 11;
@@ -324,9 +350,9 @@ namespace rNotes
                         }
                         if (i == 0 && prefix != null)
                         {
-                            writer.AddText(prefix, family, size, style, 54, y);
+                            writer.AddText(prefix, family, size, style, 54, y, color);
                         }
-                        writer.AddText(lines[i], family, size, style, 54 + indent, y);
+                        writer.AddText(lines[i], family, size, style, 54 + indent, y, color);
                         y -= lineHeight;
                     }
                     y -= after;
@@ -514,25 +540,38 @@ namespace rNotes
             return value.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
+        private static string Rgb(Color color)
+        {
+            return Format(color.R / 255.0) + " " + Format(color.G / 255.0) + " " + Format(color.B / 255.0);
+        }
+
         private sealed class PdfPageWriter
         {
             private readonly double _width;
             private readonly double _height;
+            private readonly bool _dark;
             private readonly List<string> _pages = new List<string>();
             private readonly StringBuilder _current = new StringBuilder();
 
-            public PdfPageWriter(double width, double height)
+            public PdfPageWriter(double width, double height, bool dark)
             {
                 _width = width;
                 _height = height;
+                _dark = dark;
+                if (_dark)
+                {
+                    AppendBackground();
+                }
             }
 
-            public void AddText(string text, string family, double size, FontStyle style, double x, double y)
+            public void AddText(string text, string family, double size, FontStyle style,
+                double x, double y, Color color)
             {
                 if (string.IsNullOrEmpty(text))
                 {
                     return;
                 }
+                _current.Append(Rgb(color)).Append(" rg\n");
                 _current.Append("BT /").Append(FontResource(family, style)).Append(' ')
                         .Append(Format(size)).Append(" Tf ")
                         .Append(Format(x)).Append(' ').Append(Format(y)).Append(" Td ")
@@ -545,7 +584,17 @@ namespace rNotes
                 {
                     _pages.Add(_current.ToString());
                     _current.Length = 0;
+                    if (_dark)
+                    {
+                        AppendBackground();
+                    }
                 }
+            }
+
+            private void AppendBackground()
+            {
+                _current.Append(Rgb(Theme.Window)).Append(" rg 0 0 ")
+                        .Append(Format(_width)).Append(' ').Append(Format(_height)).Append(" re f\n");
             }
 
             public byte[] Build()
