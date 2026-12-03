@@ -26,6 +26,10 @@ namespace rNotes
     internal sealed class NoteStore
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly char[] LineBreaks = { '\r', '\n' };
+
+        /// <summary>The guide's first line, which is also the name of its file.</summary>
+        public const string WelcomeTitle = "Welcome to rNotes";
 
         public string Folder { get; private set; }
 
@@ -62,6 +66,97 @@ namespace rNotes
         public static string Title(string path)
         {
             return Path.GetFileNameWithoutExtension(path);
+        }
+
+        /// <summary>The text before the first line break, trimmed.</summary>
+        public static string FirstLine(string text)
+        {
+            if (text == null)
+            {
+                return "";
+            }
+            int end = text.IndexOfAny(LineBreaks);
+            return (end < 0 ? text : text.Substring(0, end)).Trim();
+        }
+
+        /// <summary>
+        /// The file name a note's first line asks for. A leading markdown heading mark
+        /// is dropped, so "# Ideas" names the note "Ideas"; characters Windows cannot
+        /// use become spaces; and a first line with no letter or digit is ignored
+        /// rather than turned into a file called "---.md".
+        /// </summary>
+        public static string TitleFor(string text)
+        {
+            string line = FirstLine(text);
+            int hashes = 0;
+            while (hashes < line.Length && hashes < 6 && line[hashes] == '#')
+            {
+                hashes++;
+            }
+            if (hashes > 0 && hashes < line.Length && (line[hashes] == ' ' || line[hashes] == '\t'))
+            {
+                line = line.Substring(hashes).Trim();
+            }
+
+            string title = Sanitize(line);
+            foreach (char c in title)
+            {
+                if (char.IsLetterOrDigit(c))
+                {
+                    return title;
+                }
+            }
+            return "";
+        }
+
+        /// <summary>
+        /// Moves the note to the file its first line names and returns the path to use
+        /// from then on. The file stays where it is when the first line has no usable
+        /// name, when the name already matches, or when the name belongs to another
+        /// note and this one already carries the numbered variant.
+        /// </summary>
+        public string RenameToTitle(string path, string text)
+        {
+            string title = TitleFor(text);
+            if (title.Length == 0)
+            {
+                return path;
+            }
+            if (string.Equals(Path.GetFileNameWithoutExtension(path), title, StringComparison.Ordinal))
+            {
+                return path;
+            }
+
+            EnsureFolder();
+            string target = FreePath(title, path);
+            if (string.Equals(target, path, StringComparison.Ordinal))
+            {
+                // The name another note owns, and this one already carries the number.
+                return path;
+            }
+            // A case-only change ("ideas" -> "Ideas") still counts as a rename.
+            File.Move(path, target);
+            return target;
+        }
+
+        /// <summary>
+        /// The first of title.md, title 2.md, ... that no other note uses. The current
+        /// file wins, so a note titled "Ideas" that already lives in "Ideas 2.md" keeps
+        /// that name instead of chasing an "Ideas.md" that belongs to someone else.
+        /// </summary>
+        private string FreePath(string title, string currentPath)
+        {
+            string candidate = title;
+            for (int n = 2; n < 1000; n++)
+            {
+                string path = Path.Combine(Folder, candidate + ".md");
+                if (string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                {
+                    return path;
+                }
+                candidate = title + " " + n;
+            }
+            return Path.Combine(Folder, title + " " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".md");
         }
 
         public string CreateUnique(string name, string contents)
@@ -222,8 +317,8 @@ namespace rNotes
         public static string WelcomeText()
         {
             return
-                "Welcome to rNotes\r\n" +
-                "=================\r\n" +
+                WelcomeTitle + Environment.NewLine +
+                new string('=', WelcomeTitle.Length) + Environment.NewLine +
                 "\r\n" +
                 "rNotes keeps every note as a plain **Markdown** file in the `notes` folder next to\r\n" +
                 "the program. Formatting is just characters, and the editor colours them as you\r\n" +

@@ -121,7 +121,11 @@ Start-Sleep -Milliseconds 900
 $two = Get-Content -Raw -LiteralPath $note2
 Assert ($two -match "ORIGINAL-TWO") "the locked note keeps its own text (no cross-write)"
 Assert ($two -notmatch "TYPED-INTO-ONE") "typing after the failed open never lands in the other note"
-Assert ((Get-Content -Raw -LiteralPath $note1) -match "TYPED-INTO-ONE") "the text stays with the note that was open"
+
+# The note that was open saved itself under the name its first line now asks for.
+$saved = @(Get-ChildItem $notesDir -Filter "*.md" | Where-Object { $_.Name -ne "Note 02.md" })
+Assert ($saved.Count -eq 1) ("the open note is still the only other file (" + $saved.Count + ")")
+Assert ($saved.Count -eq 1 -and ((Get-Content -Raw -LiteralPath $saved[0].FullName) -match "TYPED-INTO-ONE")) "the text stays with the note that was open"
 
 # ---------------------------------------------------------------- atomic save
 $leftovers = @(Get-ChildItem $notesDir -Filter "*.tmp")

@@ -98,8 +98,8 @@ $h = $p.MainWindowHandle
 Activate $h
 Shot $h "01-welcome"
 
-$path = Join-Path $notes "Welcome.md"
-Assert (Test-Path $path) "first run creates notes\\Welcome.md"
+$path = Join-Path $notes "Welcome to rNotes.md"
+Assert (Test-Path $path) "first run creates notes\\Welcome to rNotes.md"
 $text = Get-Content -Raw -LiteralPath $path
 Assert ($text -match "How to format") "the guide explains formatting"
 Assert ($text -match '\*\*Bold\*\*') "the guide shows the bold syntax"
@@ -166,16 +166,18 @@ $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { $p.Kill() }
 
 # ---- a guide left read-only by an older build becomes editable again ------
-Set-Content -LiteralPath $path -Value "Hand edited`r`n===================" -NoNewline
-(Get-Item $path).Attributes = [IO.FileAttributes]::ReadOnly
+# Older builds wrote notes\Welcome.md, which is still unlocked at startup.
+$legacy = Join-Path $notes "Welcome.md"
+Set-Content -LiteralPath $legacy -Value "Hand edited`r`n===================" -NoNewline
+(Get-Item $legacy).Attributes = [IO.FileAttributes]::ReadOnly
 
 $p3 = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $d) { $p3.Refresh(); if ($p3.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
 Start-Sleep -Milliseconds 800
-$attrs = (Get-Item $path).Attributes
+$attrs = (Get-Item $legacy).Attributes
 Assert (($attrs -band [IO.FileAttributes]::ReadOnly) -eq 0) "a read-only guide from an older build is unlocked at startup"
-Assert ((Get-Content -Raw -LiteralPath $path) -match "Hand edited") "unlocking does not rewrite the note"
+Assert ((Get-Content -Raw -LiteralPath $legacy) -match "Hand edited") "unlocking does not rewrite the note"
 $p3.CloseMainWindow() | Out-Null
 if (-not $p3.WaitForExit(5000)) { $p3.Kill() }
 

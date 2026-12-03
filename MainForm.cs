@@ -46,6 +46,7 @@ namespace rNotes
         private bool _dirty;
         private int _wordCount;
         private string _message = "";
+        private string _renameWarning;
 
         public MainForm()
         {
@@ -437,7 +438,7 @@ namespace rNotes
                     return;
                 }
 
-                _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+                _store.CreateUnique(NoteStore.TitleFor(NoteStore.WelcomeText()), NoteStore.WelcomeText());
             }
             catch (IOException ex)
             {
@@ -582,11 +583,16 @@ namespace rNotes
                 return true;
             }
 
-            if (!SaveCurrent(false))
+            string outgoing = _currentPath;
+            _renameWarning = null;
+            if (!SaveCurrent(false, false))
             {
                 SetMessage("Could not save " + NoteStore.Title(_currentPath) + ", so the note stays open");
                 return false;
             }
+            // Saving may have renamed the outgoing note, so the list has to be rebuilt
+            // once the new note is open; otherwise its row would keep the old name.
+            bool outgoingRenamed = !string.Equals(outgoing, _currentPath, StringComparison.Ordinal);
 
             // Read before moving _currentPath: binding the path first left the previous
             // note's text owned by the new file, so the next save overwrote it.
@@ -628,7 +634,11 @@ namespace rNotes
             ShowEmptyState(false);
             RefreshWordCount();
             UpdateTitle();
-            SetMessage("");
+            if (outgoingRenamed)
+            {
+                RefreshList(_search.Query, _currentPath);
+            }
+            SetMessage(_renameWarning ?? "");
             UpdateCountReadout();
             return true;
         }
@@ -720,10 +730,42 @@ namespace rNotes
             SetMessage("Deleted " + item.Title);
         }
 
+        /// <summary>
+        /// The guide is the note named after the welcome text ("Welcome to rNotes.md");
+        /// a copy written by an older build is called "Welcome.md".
+        /// </summary>
+        private string FindWelcomeNote()
+        {
+            IList<string> paths;
+            try
+            {
+                paths = _store.Paths();
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+
+            foreach (string path in paths)
+            {
+                string title = NoteStore.Title(path);
+                if (string.Equals(title, NoteStore.WelcomeTitle, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(title, "Welcome", StringComparison.OrdinalIgnoreCase))
+                {
+                    return path;
+                }
+            }
+            return null;
+        }
+
         private void ShowWelcomeNote()
         {
-            string path = Path.Combine(_store.Folder, "Welcome.md");
-            bool exists = File.Exists(path);
+            string path = FindWelcomeNote();
+            bool exists = path != null;
 
             if (exists)
             {
@@ -739,6 +781,16 @@ namespace rNotes
             }
 
             bool reloaded = exists;
+            string text = NoteStore.WelcomeText();
+
+            if (exists && string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // The guide is being replaced in place, so the pending edit must not be
+                // written back over the fresh copy by the autosave or the note switch.
+                _dirty = false;
+                _autosave.Stop();
+            }
+
             try
             {
                 if (exists)
@@ -748,11 +800,13 @@ namespace rNotes
                     {
                         NoteStore.SetReadOnly(path, false);
                     }
-                    _store.Write(path, NoteStore.WelcomeText());
+                    _store.Write(path, text);
+                    // An older guide is called Welcome.md; the first line names the file now.
+                    path = _store.RenameToTitle(path, text);
                 }
                 else
                 {
-                    path = _store.CreateUnique("Welcome", NoteStore.WelcomeText());
+                    path = _store.CreateUnique(NoteStore.TitleFor(text), text);
                 }
             }
             catch (IOException ex)
@@ -851,23 +905,22 @@ namespace rNotes
             SetMessage("Unsaved changes");
         }
 
-        private bool SaveCurrent(bool report)
+        /// <summary>
+        /// Writes the open note and moves it to the file its first line names. A rename
+        /// that fails is reported but does not fail the save: the text is already on
+        /// disk under the old name.
+        /// </summary>
+        private bool SaveCurrent(bool report, bool refreshList = true)
         {
             if (_currentPath == null || !_dirty)
             {
                 return true;
             }
 
+            string text = _editor.Text;
             try
             {
-                _store.Write(_currentPath, _editor.Text);
-                _dirty = false;
-                _autosave.Stop();
-                if (report)
-                {
-                    SetMessage("Saved " + DateTime.Now.ToString("HH:mm:ss"));
-                }
-                return true;
+                _store.Write(_currentPath, text);
             }
             catch (IOException ex)
             {
@@ -879,11 +932,52 @@ namespace rNotes
                 SetMessage("Save failed: " + ex.Message);
                 return false;
             }
+
+            _dirty = false;
+            _autosave.Stop();
+
+            _renameWarning = null;
+            string renamedTo = null;
+            try
+            {
+                renamedTo = _store.RenameToTitle(_currentPath, text);
+            }
+            catch (IOException ex)
+            {
+                _renameWarning = "Saved, but the note could not be renamed: " + ex.Message;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _renameWarning = "Saved, but the note could not be renamed: " + ex.Message;
+            }
+
+            bool renamed = renamedTo != null && !string.Equals(renamedTo, _currentPath, StringComparison.Ordinal);
+            if (renamed)
+            {
+                _currentPath = renamedTo;
+                _cfg.LastNote = renamedTo;
+                UpdateTitle();
+                if (refreshList)
+                {
+                    // Rows are sorted by file name, so the note also moves in the list.
+                    RefreshList(_search.Query, _currentPath);
+                }
+            }
+
+            if (_renameWarning != null)
+            {
+                SetMessage(_renameWarning);
+            }
+            else if (report)
+            {
+                SetMessage(renamed ? "Saved as " + NoteStore.Title(renamedTo) : "Saved " + DateTime.Now.ToString("HH:mm:ss"));
+            }
+            return true;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!SaveCurrent(false))
+            if (!SaveCurrent(false, false))
             {
                 DialogResult answer = MessageBox.Show(this,
                     "This note could not be saved, so its changes would be lost:" + Environment.NewLine

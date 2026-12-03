@@ -2,12 +2,17 @@
 
 A small, portable Markdown note taker for Windows (.NET Framework 4.8.1, WinForms).
 
-Notes are plain `.md` files in a `notes` folder next to `rNotes.exe`. The window is
-a dark two-pane layout: the note list and toolbar on the left, the editor on the
-right.
+Notes are plain `.md` files in a `notes` folder next to `rNotes.exe`, each named after
+its own first line. The window is a dark two-pane layout: the note list and toolbar on
+the left, the editor on the right.
 
 ## Features
 
+- **The first line names the note**: a note that starts with `Groceries` is stored as
+  `Groceries.md`, and the file is renamed the next time the note is saved when the
+  first line changes. A leading `#` heading mark is dropped, characters Windows
+  forbids become spaces, a first line with no usable name leaves the file alone, and
+  a name another note already uses becomes `Name 2.md`.
 - **Notes list** with an orange selection bar and a page glyph per note, sorted by name.
   When the notes outgrow the panel the scrollbar is dark like the rest of the window.
 - **Toolbar**: new note (`+`), focus search, delete note (asks first), and a book
@@ -20,9 +25,9 @@ right.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
 - **Font and size pickers** above the editor, remembered between runs.
-- **Welcome guide**: seeded on first run with an example of every markdown
-  feature and the characters needed to write it; the book button brings it back
-  when you want it again.
+- **Welcome guide**: seeded on first run as `Welcome to rNotes.md` with an example of
+  every markdown feature and the characters needed to write it; the book button
+  brings it back when you want it again.
 - **Current line marker**: a thin orange tick in the editor gutter, with the
   caret position and a live word count in the status bar.
 - **Resizable window** that remembers its size, position, maximised state and
@@ -84,6 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/welcome.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/hover.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/scrollbar.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/notes-io.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/titles.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -100,5 +106,8 @@ that the scrollbar it draws is dark. `notes-io.ps1` checks the storage edge
 cases: a note that cannot be read never takes over the editor, typing then saving
 leaves the other note alone, no `.tmp` files are left behind, and deleting the
 notes folder under the running app neither raises an error dialog nor stops new
-notes from being created. All six run against a copy of the exe in `%TEMP%\...`
-so your own notes are never touched.
+notes from being created. `titles.ps1` checks that the first line names the file:
+autosave and Ctrl+S move the note, a taken name becomes `Name 2.md` without touching
+the other note, an empty first line and a heading mark are handled, and switching
+notes saves the outgoing note under its new name. All seven run against a copy of
+the exe in `%TEMP%\...` so your own notes are never touched.

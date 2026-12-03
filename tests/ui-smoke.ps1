@@ -108,8 +108,8 @@ $h = $proc.MainWindowHandle
 Activate $h
 Shot $h "01-start"
 
-$welcome = Join-Path $notesDir "Welcome.md"
-Assert (Test-Path $welcome) "first run seeds notes\Welcome.md"
+$welcome = Join-Path $notesDir "Welcome to rNotes.md"
+Assert (Test-Path $welcome) "first run seeds notes\Welcome to rNotes.md"
 Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "title names the open note: '$($proc.MainWindowTitle)'"
 Assert (Test-Path $cfgPath) "settings file is created next to the exe"
 
@@ -160,7 +160,7 @@ Start-Sleep -Milliseconds 900
 Shot $h "04-delete-confirm"
 [System.Windows.Forms.SendKeys]::SendWait("%y")
 Start-Sleep -Milliseconds 900
-Assert (-not (Test-Path $welcome)) "delete removes notes\Welcome.md"
+Assert (-not (Test-Path $welcome)) "delete removes notes\Welcome to rNotes.md"
 Shot $h "05-after-delete"
 
 # ---------------------------------------------------------------- resize + remember
