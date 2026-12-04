@@ -6,11 +6,11 @@ namespace rNotes
 {
     /// <summary>
     /// The WebView2 managed assemblies and the native loader ship inside the exe as
-    /// resources. The first Monaco start unpacks them into rNotes\lib\dlls: Windows
-    /// loads the native loader from a file path, not from memory. This is the
-    /// self-extracting pattern portable apps use (Costura and friends): normal
-    /// files written to the app's own folder and loaded with the normal CLR and
-    /// LoadLibrary paths, with no manual mapping or in-memory code.
+    /// resources. Startup unpacks them into rNotes\lib\dlls: Windows loads the
+    /// native loader from a file path, not from memory. This is the self-extracting
+    /// pattern portable apps use (Costura and friends): normal files written to the
+    /// app's own folder and loaded with the normal CLR and LoadLibrary paths, with
+    /// no manual mapping or in-memory code.
     /// Bump <see cref="Version"/> when the WebView2 package changes.
     /// </summary>
     internal static class WebView2Assets
@@ -27,8 +27,8 @@ namespace rNotes
 
         /// <summary>
         /// Unpacks the bundled files unless the folder already holds this version.
-        /// Returns false with a reason when the folder cannot be written; the app
-        /// then falls back to the built-in editor.
+        /// Returns false with a reason when the folder cannot be written; Program
+        /// reports that before the window is built.
         /// </summary>
         public static bool EnsureExtracted(out string error)
         {
@@ -84,6 +84,32 @@ namespace rNotes
         public static void ConfigureLoader()
         {
             Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(AppPaths.DllsFolder);
+        }
+
+        /// <summary>
+        /// The browser runtime is separate from the assemblies this exe carries.
+        /// Called at startup, after <see cref="ConfigureLoader"/>, so a machine
+        /// without the Evergreen runtime is told before any note is opened.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static bool EnsureRuntime(out string error)
+        {
+            error = null;
+            try
+            {
+                string version = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+                if (string.IsNullOrEmpty(version))
+                {
+                    error = "no browser runtime was found on this machine.";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
         }
 
         private static bool IsCurrent(string folder)

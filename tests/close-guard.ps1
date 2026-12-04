@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
   [string]$WorkDir = "%TEMP%/rnotes-close"
 )
@@ -82,7 +82,7 @@ $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt $d) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
 if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
-Start-Sleep -Milliseconds 900
+Start-Sleep -Milliseconds 3500
 $h = $p.MainWindowHandle
 [CL]::Activate($h)
 

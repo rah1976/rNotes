@@ -6,13 +6,6 @@ using System.Text;
 
 namespace rNotes
 {
-    /// <summary>Which surface edits the open note.</summary>
-    internal enum EditorMode
-    {
-        BuiltIn,
-        Monaco
-    }
-
     /// <summary>Small key=value settings file kept in rNotes\lib\cfg.</summary>
     internal sealed class AppSettings
     {
@@ -22,11 +15,17 @@ namespace rNotes
         public int Top = int.MinValue;
         public bool Maximized;
         public int SidebarWidth = 190;
-        public EditorMode Editor = EditorMode.BuiltIn;
         public bool MonacoLineNumbers = true;
         public string FontName = "Segoe UI";
         public float FontSize = 11.5f;
         public string LastNote = "";
+
+        /// <summary>
+        /// Where the caret sat in each note, keyed by the note's full path. The map
+        /// survives restarts and follows a note when its first line renames the file.
+        /// </summary>
+        public readonly Dictionary<string, int> Carets =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public static AppSettings Load()
         {
@@ -61,11 +60,11 @@ namespace rNotes
                         case "top": s.Top = ParseInt(value, s.Top); break;
                         case "maximized": s.Maximized = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "sidebar": s.SidebarWidth = ParseInt(value, s.SidebarWidth); break;
-                        case "editor": s.Editor = string.Equals(value, "monaco", StringComparison.OrdinalIgnoreCase) ? EditorMode.Monaco : EditorMode.BuiltIn; break;
                         case "linenumbers": s.MonacoLineNumbers = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "font": if (value.Length > 0) s.FontName = value; break;
                         case "size": s.FontSize = ParseFloat(value, s.FontSize); break;
                         case "last": s.LastNote = value; break;
+                        case "caret": s.LoadCaret(value); break;
                     }
                 }
             }
@@ -101,12 +100,17 @@ namespace rNotes
                     "top=" + Top.ToString(CultureInfo.InvariantCulture),
                     "maximized=" + (Maximized ? "1" : "0"),
                     "sidebar=" + SidebarWidth.ToString(CultureInfo.InvariantCulture),
-                    "editor=" + (Editor == EditorMode.Monaco ? "monaco" : "builtin"),
                     "linenumbers=" + (MonacoLineNumbers ? "1" : "0"),
                     "font=" + FontName,
                     "size=" + FontSize.ToString("0.##", CultureInfo.InvariantCulture),
                     "last=" + LastNote
                 };
+                var sorted = new List<string>(Carets.Keys);
+                sorted.Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (string note in sorted)
+                {
+                    lines.Add("caret=" + Carets[note].ToString(CultureInfo.InvariantCulture) + "|" + note);
+                }
                 string tmp = path + ".tmp";
                 File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
                 if (File.Exists(path))
@@ -133,6 +137,94 @@ namespace rNotes
             }
             catch (UnauthorizedAccessException)
             {
+            }
+        }
+
+        /// <summary>The recorded caret for a note, or 0 when the note is new.</summary>
+        public int CaretFor(string path)
+        {
+            int caret;
+            return !string.IsNullOrEmpty(path) && Carets.TryGetValue(path, out caret) ? caret : 0;
+        }
+
+        public void RememberCaret(string path, int caret)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+            Carets[path] = caret < 0 ? 0 : caret;
+        }
+
+        public void ForgetCaret(string path)
+        {
+            if (!string.IsNullOrEmpty(path))
+            {
+                Carets.Remove(path);
+            }
+        }
+
+        /// <summary>A save can rename the note under the caret; keep the entry with it.</summary>
+        public void MoveCaret(string oldPath, string newPath)
+        {
+            if (string.IsNullOrEmpty(oldPath) || string.IsNullOrEmpty(newPath) ||
+                string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            int caret;
+            if (Carets.TryGetValue(oldPath, out caret))
+            {
+                Carets.Remove(oldPath);
+                Carets[newPath] = caret;
+            }
+        }
+
+        /// <summary>
+        /// The startup scan can rename notes; follow those moves and drop entries
+        /// whose note is gone, so the settings file does not grow for every deletion.
+        /// </summary>
+        public void RemapCarets(IDictionary<string, string> renames)
+        {
+            foreach (KeyValuePair<string, string> rename in renames)
+            {
+                MoveCaret(rename.Key, rename.Value);
+            }
+        }
+
+        public void PruneCarets(IEnumerable<string> paths)
+        {
+            var existing = new HashSet<string>(paths ?? new string[0], StringComparer.OrdinalIgnoreCase);
+            var stale = new List<string>();
+            foreach (string note in Carets.Keys)
+            {
+                if (!existing.Contains(note))
+                {
+                    stale.Add(note);
+                }
+            }
+            foreach (string note in stale)
+            {
+                Carets.Remove(note);
+            }
+        }
+
+        private void LoadCaret(string value)
+        {
+            int bar = value.IndexOf('|');
+            if (bar <= 0 || bar + 1 >= value.Length)
+            {
+                return;
+            }
+            int caret;
+            if (!int.TryParse(value.Substring(0, bar), NumberStyles.Integer, CultureInfo.InvariantCulture, out caret))
+            {
+                return;
+            }
+            string note = value.Substring(bar + 1).Trim();
+            if (note.Length > 0)
+            {
+                Carets[note] = caret < 0 ? 0 : caret;
             }
         }
 

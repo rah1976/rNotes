@@ -1,5 +1,9 @@
 # rNotes bug audit — v0.1.52
 
+> The built-in editor and the editor-surface option were removed in v1.1.112;
+> Monaco is now the only editor. The references to the built-in editor below
+> describe the builds that were audited, not the current UI.
+
 First pass audited after v0.1.42 (hover repaint fix); this pass re-read every file
 and probed the remaining paths at v0.1.49 against v0.1.52. Every item below was read
 in the source and, where the path could be driven, reproduced against the built

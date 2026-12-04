@@ -102,7 +102,7 @@ $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $d) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
 if ($p.MainWindowHandle -eq 0) { throw "no window" }
-Start-Sleep -Milliseconds 900
+Start-Sleep -Milliseconds 3500
 $h = $p.MainWindowHandle
 Activate $h
 Shot $h "01-welcome"
@@ -141,7 +141,16 @@ Shot $h "02-warning"
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Milliseconds 600
 Assert ((Get-Content -Raw -LiteralPath $path) -match "MYEDIT") "cancelling the warning leaves the note untouched"
-Assert ((EditorText $h) -match "MYEDIT") "cancelling keeps the editor as it was"
+# The WebView2 text is not a UIA Document; prove the editor kept its text by
+# typing at the end and seeing both words on disk.
+[WN]::Activate($h)
+ClickAt $h 600 340
+[System.Windows.Forms.SendKeys]::SendWait("^{END} STILL-THERE")
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("^s")
+Start-Sleep -Milliseconds 700
+$kept = Get-Content -Raw -LiteralPath $path
+Assert (($kept -match "MYEDIT") -and ($kept -match "STILL-THERE")) "cancelling keeps the editor as it was"
 
 ClickAt $h 112 20
 Start-Sleep -Milliseconds 800

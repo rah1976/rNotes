@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
   [string]$WorkDir = "%TEMP%/rnotes-test",
   [switch]$Keep
@@ -92,7 +92,7 @@ function Start-App() {
   $deadline = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $deadline) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
   if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
-  Start-Sleep -Milliseconds 900
+  Start-Sleep -Milliseconds 3500
   $p
 }
 

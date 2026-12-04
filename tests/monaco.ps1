@@ -1,13 +1,13 @@
-param(
+﻿param(
   [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
   [string]$WorkDir = "%TEMP%/rnotes-monaco-test"
 )
 
-# The settings window offers Built-in or Monaco (WebView2). This harness starts
-# on Monaco, types into it, saves with Ctrl+S and autosave, searches inside the
-# note, switches surfaces both ways from the gear window, restarts, and finally
-# proves the app still starts with the built-in editor when the WebView2 files
-# are missing.
+# Monaco is the only editor. This harness starts the app, types into the
+# WebView2 editor, saves with Ctrl+S and autosave, searches inside the note,
+# hides and shows the line-number gutter from the settings window, restarts,
+# and finally proves the app still starts with only the exe beside it and stops
+# with a clear error when the bundled WebView2 files cannot be unpacked.
 
 $ErrorActionPreference = "Stop"
 
@@ -189,7 +189,7 @@ function Start-App($dir) {
   $d = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $d) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 150 }
   if ($p.MainWindowHandle -eq 0) { throw "app did not show a window" }
-  Start-Sleep -Milliseconds 900
+  Start-Sleep -Milliseconds 3500
   $p
 }
 
@@ -237,19 +237,20 @@ $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $alphaPath = Join-Path $notes "Alpha.md"
 $betaPath = Join-Path $notes "Beta.md"
-[System.IO.File]::WriteAllText($alphaPath, "Alpha`r`n`r`none alpha two alpha three alpha`r`n", $utf8)
-[System.IO.File]::WriteAllText($betaPath, "Beta`r`n`r`nbody beta`r`n", $utf8)
+[System.IO.File]::WriteAllText($alphaPath, "Alpha`r`n=====`r`n`r`none alpha two alpha three alpha`r`n", $utf8)
+[System.IO.File]::WriteAllText($betaPath, "Beta`r`n====`r`n`r`nbody beta`r`n", $utf8)
 [System.IO.File]::WriteAllText($cfgPath,
-  "width=940`r`nheight=720`r`nmaximized=0`r`nsidebar=190`r`neditor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`nlast=`r`n", $utf8)
+  "width=940`r`nheight=720`r`nmaximized=0`r`nsidebar=190`r`nfont=Segoe UI`r`nsize=11.5`r`nlast=" + $alphaPath + "`r`n", $utf8)
 
 $p = Start-App $WorkDir
-Start-Sleep -Milliseconds 3500
+Start-Sleep -Milliseconds 1500
 $h = $p.MainWindowHandle
 [MN]::Activate($h)
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the first note opens ('" + $p.MainWindowTitle + "')")
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the WebView2 browser window is visible inside the editor"
-Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the exe unpacks the WebView2 assemblies into rNotes\\lib\\dlls"
-Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the exe unpacks the native WebView2 loader"
+Assert ([MN]::IsWindowVisible($h)) "the main window is shown"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the exe unpacks the WebView2 assemblies at startup"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the exe unpacks the native WebView2 loader at startup"
 $status = StatusText $h
 Assert ($status -match "2 notes") ("the status bar reports both notes ('" + $status + "')")
 Shot $h (Join-Path $WorkDir "shots/01-monaco-start.png") $true
@@ -294,34 +295,34 @@ Assert ($status -match "1 note") ("Ctrl+F from Monaco filters the note list ('" 
 Start-Sleep -Milliseconds 500
 
 # ---------------------------------------------------------------- line numbers
-# Monaco is the only surface with a line-number gutter; the settings window can
-# hide it. The gutter pushes the text right, so the leftmost inked column in the
-# shots tells the two states apart.
+# Monaco is the only editor; the settings window can hide its gutter. The
+# gutter pushes the text right, so the leftmost inked column in the shots
+# tells the two states apart.
 [MN]::Activate($h)
 [MN]::Click($h, 142, 20)
 Start-Sleep -Milliseconds 800
 $settings = [MN]::FindWindow($p.Id, "rNotes settings")
 Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window for line numbers"
 if ($settings -ne [IntPtr]::Zero) {
-  Shot $settings (Join-Path $WorkDir "shots/05-settings-line-numbers.png") $false
+  Shot $settings (Join-Path $WorkDir "shots/02-settings-line-numbers.png") $false
   [MN]::Activate($settings)
-  [MN]::Click($settings, 360, 63)
+  [MN]::Click($settings, 60, 63)
   Start-Sleep -Milliseconds 1200
   $cfg = Cfg $cfgPath
-  Assert ($cfg["linenumbers"] -eq "0") ("picking Off for Monaco line numbers records linenumbers=0 (" + $cfg["linenumbers"] + ")")
+  Assert ($cfg["linenumbers"] -eq "0") ("picking Off for line numbers records linenumbers=0 (" + $cfg["linenumbers"] + ")")
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
   Start-Sleep -Milliseconds 700
   [MN]::Activate($h)
   Start-Sleep -Milliseconds 500
-  ShotClient $h (Join-Path $WorkDir "shots/06-line-numbers-off.png")
-  $offLeft = LeftmostInk (Join-Path $WorkDir "shots/06-line-numbers-off.png")
+  ShotClient $h (Join-Path $WorkDir "shots/03-line-numbers-off.png")
+  $offLeft = LeftmostInk (Join-Path $WorkDir "shots/03-line-numbers-off.png")
 
   [MN]::Click($h, 142, 20)
   Start-Sleep -Milliseconds 700
   $settings = [MN]::FindWindow($p.Id, "rNotes settings")
   Assert ($settings -ne [IntPtr]::Zero) "the gear reopens the settings window"
   [MN]::Activate($settings)
-  [MN]::Click($settings, 360, 41)
+  [MN]::Click($settings, 60, 41)
   Start-Sleep -Milliseconds 1200
   $cfg = Cfg $cfgPath
   Assert ($cfg["linenumbers"] -eq "1") ("picking On records linenumbers=1 (" + $cfg["linenumbers"] + ")")
@@ -329,55 +330,11 @@ if ($settings -ne [IntPtr]::Zero) {
   Start-Sleep -Milliseconds 700
   [MN]::Activate($h)
   Start-Sleep -Milliseconds 500
-  ShotClient $h (Join-Path $WorkDir "shots/07-line-numbers-on.png")
-  $onLeft = LeftmostInk (Join-Path $WorkDir "shots/07-line-numbers-on.png")
+  ShotClient $h (Join-Path $WorkDir "shots/04-line-numbers-on.png")
+  $onLeft = LeftmostInk (Join-Path $WorkDir "shots/04-line-numbers-on.png")
   Assert (($offLeft -gt 0) -and ($onLeft -gt 0)) ("both states show the editor text (" + $offLeft + "/" + $onLeft + ")")
   Assert ($onLeft -gt ($offLeft + 5)) ("showing line numbers keeps the text clear of the gutter (" + $offLeft + " -> " + $onLeft + ")")
 }
-
-# ---------------------------------------------------------------- settings switch
-[MN]::Activate($h)
-[MN]::Click($h, 142, 20)
-Start-Sleep -Milliseconds 800
-$settings = [MN]::FindWindow($p.Id, "rNotes settings")
-Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window"
-if ($settings -ne [IntPtr]::Zero) {
-  Shot $settings (Join-Path $WorkDir "shots/02-settings-monaco.png") $false
-  [MN]::Activate($settings)
-  [MN]::Click($settings, 100, 41)
-  Start-Sleep -Milliseconds 1500
-  $cfg = Cfg $cfgPath
-  Assert ($cfg["editor"] -eq "builtin") ("picking Built-in editor writes editor=builtin (" + $cfg["editor"] + ")")
-  Assert ([MN]::VisibleChromeChildren($h) -eq 0) "the WebView2 window is hidden after switching to the built-in editor"
-  [MN]::Activate($settings)
-  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
-  Start-Sleep -Milliseconds 700
-  Assert ([MN]::FindWindow($p.Id, "rNotes settings") -eq [IntPtr]::Zero) "Escape hides the settings window after the editor switch"
-  [MN]::Activate($h)
-  $cursor = [MN]::CursorAt($h, 500, 300)
-  Assert ($cursor -eq "IBEAM") ("the cursor over the built-in editor is an I-beam, not a wait spinner (" + $cursor + ")")
-  Shot $h (Join-Path $WorkDir "shots/03-builtin.png") $true
-
-  [MN]::Click($h, 142, 20)
-  Start-Sleep -Milliseconds 800
-  $settings = [MN]::FindWindow($p.Id, "rNotes settings")
-  Assert ($settings -ne [IntPtr]::Zero) "the gear reopens the settings window"
-  [MN]::Activate($settings)
-  [MN]::Click($settings, 100, 63)
-  Start-Sleep -Milliseconds 3000
-  $cfg = Cfg $cfgPath
-  Assert ($cfg["editor"] -eq "monaco") ("picking Monaco writes editor=monaco (" + $cfg["editor"] + ")")
-  Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the WebView2 window is back after picking Monaco"
-  [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
-  Start-Sleep -Milliseconds 600
-}
-Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the note stays open while the editor surface changes"
-[MN]::Activate($h)
-Shot $h (Join-Path $WorkDir "shots/04-monaco-again.png") $true
-
-# The text survives both switches and the restart.
-$textAfterSwitches = Get-Content -LiteralPath $alphaPath -Raw
-Assert ($textAfterSwitches.Contains("typed-in-monaco") -and $textAfterSwitches.Contains("more-autosave")) "the note text survives the editor switches"
 
 # Hide the numbers once more and restart: the choice travels in the init message
 # to the page, not just in the live update.
@@ -388,7 +345,7 @@ $settings = [MN]::FindWindow($p.Id, "rNotes settings")
 Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window before the restart"
 if ($settings -ne [IntPtr]::Zero) {
   [MN]::Activate($settings)
-  [MN]::Click($settings, 360, 63)
+  [MN]::Click($settings, 60, 63)
   Start-Sleep -Milliseconds 1000
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
   Start-Sleep -Milliseconds 500
@@ -398,14 +355,14 @@ Assert ($cfg["linenumbers"] -eq "0") ("hiding the numbers before the restart rec
 
 Stop-App $p
 $p = Start-App $WorkDir
-Start-Sleep -Milliseconds 3500
+Start-Sleep -Milliseconds 1500
 $h = $p.MainWindowHandle
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the Monaco note reopens after a restart"
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "Monaco starts again after a restart"
 [MN]::Activate($h)
 Start-Sleep -Milliseconds 600
-ShotClient $h (Join-Path $WorkDir "shots/08-numbers-off-after-restart.png")
-$restartLeft = LeftmostInk (Join-Path $WorkDir "shots/08-numbers-off-after-restart.png")
+ShotClient $h (Join-Path $WorkDir "shots/05-numbers-off-after-restart.png")
+$restartLeft = LeftmostInk (Join-Path $WorkDir "shots/05-numbers-off-after-restart.png")
 $cfg = Cfg $cfgPath
 Assert ($cfg["linenumbers"] -eq "0") "the line-number choice survives the restart"
 Assert ($restartLeft -le ($offLeft + 3)) ("the restart starts with the line numbers still hidden (" + $restartLeft + ")")
@@ -439,41 +396,41 @@ New-Item -ItemType Directory -Path (Join-Path $onlyDir "rNotes\notes") | Out-Nul
 [System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes/notes/Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 [System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg"),
-  "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)
+  "font=Segoe UI`r`nsize=11.5`r`n", $utf8)
 $p = Start-App $onlyDir
 $h = $p.MainWindowHandle
-Start-Sleep -Milliseconds 3500
+Start-Sleep -Milliseconds 1500
 $status = StatusText $h
 Assert (-not $p.HasExited) "a folder holding only rNotes.exe starts"
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the exe alone unpacks the WebView2 files and starts Monaco"
-Assert (Test-Path (Join-Path $onlyDir "rNotes\lib\dlls\WebView2Loader.dll")) "the unpacked native loader lands in rNotes\\lib\\dlls"
-$cfg = Cfg (Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg")
-Assert ($cfg["editor"] -eq "monaco") "Monaco stays selected with nothing beside the exe"
+Assert (Test-Path (Join-Path $onlyDir "rNotes\lib\dlls\WebView2Loader.dll")) "the unpacked native loader lands in rNotes\lib\dlls"
+Assert ($status -match "1 note") ("the note is open with nothing beside the exe ('" + $status + "')")
 Stop-App $p
 
 # ---------------------------------------------------------------- blocked unpack
-# The exe carries the WebView2 files, so a copy without a dlls folder is no longer
-# broken: it unpacks them itself. A file where rNotes\lib\dlls should be makes the
-# unpack impossible, which must fall back to the built-in editor instead of dying.
+# The exe carries the WebView2 files, so a copy without a dlls folder is fine: it
+# unpacks them itself. A file where rNotes\lib\dlls should be makes the unpack
+# impossible; the app must report it and stop before showing the editor.
 $missingDir = Join-Path $WorkDir "missing"
 Prepare-Folder $missingDir $false
 New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes/notes/Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
-[System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg"),
-  "editor=monaco`r`nfont=Segoe UI`r`nsize=11.5`r`n", $utf8)
 Set-Content -LiteralPath (Join-Path $missingDir "rNotes\lib\dlls") -Value "not a folder" -Encoding ASCII
-$p = Start-App $missingDir
-$h = $p.MainWindowHandle
-Start-Sleep -Milliseconds 800
-$status = StatusText $h
-Assert (-not $p.HasExited) "the app still runs when the WebView2 files cannot be unpacked"
-Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "the note opens in the fallback editor"
-Assert ($status -match "unavailable") ("the status bar says Monaco is unavailable ('" + $status + "')")
+$p = Start-Process -FilePath (Join-Path $missingDir "rNotes.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline) {
+  $p.Refresh()
+  if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }
+  Start-Sleep -Milliseconds 150
+}
+Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a blocked dlls folder reports an error ('" + $p.MainWindowTitle + "')")
+Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the WebView2 files cannot be unpacked"
+if (-not $p.HasExited) {
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
+}
 Assert ((Get-Item (Join-Path $missingDir "rNotes\lib\dlls")).PSIsContainer -eq $false) "the blocked path is left alone"
-$cfg = Cfg (Join-Path $missingDir "rNotes\lib\cfg\rnotes.cfg")
-Assert ($cfg["editor"] -eq "builtin") ("the fallback is remembered as editor=builtin (" + $cfg["editor"] + ")")
-Stop-App $p
 
 Write-Output ("failures=" + $script:fails)
 exit $script:fails

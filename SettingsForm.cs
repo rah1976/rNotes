@@ -23,7 +23,6 @@ namespace rNotes
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        private readonly ChoiceListBox _editorList;
         private readonly ChoiceListBox _lineNumberList;
         private readonly ChoiceListBox _fontList;
         private readonly ChoiceListBox _sizeList;
@@ -34,16 +33,13 @@ namespace rNotes
         private string _fontName;
         private float _fontSize;
 
-        /// <summary>Raised when a pick is made. The values are applied live.</summary>
+        /// <summary>Raised when a font pick is made. The values are applied live.</summary>
         public Action<string, float> FontChosen { get; set; }
-
-        /// <summary>Raised when the editor surface is chosen; applied at once.</summary>
-        public Action<EditorMode> EditorChosen { get; set; }
 
         /// <summary>Raised when the Monaco line-number pick changes; applied at once.</summary>
         public Action<bool> LineNumbersChosen { get; set; }
 
-        public SettingsForm(string fontName, float fontSize, EditorMode editorMode, bool monacoLineNumbers)
+        public SettingsForm(string fontName, float fontSize, bool monacoLineNumbers)
         {
             _fontName = fontName;
             _fontSize = fontSize;
@@ -61,38 +57,21 @@ namespace rNotes
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
 
-            var editorLabel = new Label();
-            editorLabel.Text = "Editor";
-            editorLabel.AutoSize = true;
-            editorLabel.BackColor = Theme.Window;
-            editorLabel.ForeColor = Theme.Muted;
-            editorLabel.Font = Theme.MenuFont;
-            editorLabel.Location = new Point(16, 8);
-
-            _editorList = new ChoiceListBox();
-            _editorList.AccessibleName = "Editor";
-            _editorList.AccessibleRole = AccessibleRole.List;
-            _editorList.SetBounds(16, 30, 300, 54);
-            _editorList.Items.Add("Built-in editor");
-            _editorList.Items.Add("Monaco");
-            _editorList.TabIndex = 0;
-            _editorList.SelectedIndexChanged += OnEditorSelected;
-
             var lineNumberLabel = new Label();
-            lineNumberLabel.Text = "Monaco line numbers";
+            lineNumberLabel.Text = "Line numbers";
             lineNumberLabel.AutoSize = true;
             lineNumberLabel.BackColor = Theme.Window;
             lineNumberLabel.ForeColor = Theme.Muted;
             lineNumberLabel.Font = Theme.MenuFont;
-            lineNumberLabel.Location = new Point(332, 8);
+            lineNumberLabel.Location = new Point(16, 8);
 
             _lineNumberList = new ChoiceListBox();
-            _lineNumberList.AccessibleName = "Monaco line numbers";
+            _lineNumberList.AccessibleName = "Line numbers";
             _lineNumberList.AccessibleRole = AccessibleRole.List;
-            _lineNumberList.SetBounds(332, 30, 132, 54);
+            _lineNumberList.SetBounds(16, 30, 132, 54);
             _lineNumberList.Items.Add("On");
             _lineNumberList.Items.Add("Off");
-            _lineNumberList.TabIndex = 1;
+            _lineNumberList.TabIndex = 0;
             _lineNumberList.SelectedIndexChanged += OnLineNumberSelected;
 
             var fontLabel = new Label();
@@ -154,8 +133,6 @@ namespace rNotes
                 ApplyFont();
             };
 
-            Controls.Add(editorLabel);
-            Controls.Add(_editorList);
             Controls.Add(lineNumberLabel);
             Controls.Add(_lineNumberList);
             Controls.Add(fontLabel);
@@ -164,11 +141,11 @@ namespace rNotes
             Controls.Add(_sizeList);
             Controls.Add(_closeButton);
 
-            SetValues(fontName, fontSize, editorMode, monacoLineNumbers);
+            SetValues(fontName, fontSize, monacoLineNumbers);
         }
 
-        /// <summary>Shows the family, size, editor surface and Monaco line numbers actually in use.</summary>
-        public void SetValues(string family, float size, EditorMode editorMode, bool monacoLineNumbers)
+        /// <summary>Shows the family, size and line-number choice actually in use.</summary>
+        public void SetValues(string family, float size, bool monacoLineNumbers)
         {
             _updating = true;
             try
@@ -176,7 +153,6 @@ namespace rNotes
                 _fontName = family;
                 _fontSize = size;
 
-                _editorList.SelectedIndex = editorMode == EditorMode.Monaco ? 1 : 0;
                 _lineNumberList.SelectedIndex = monacoLineNumbers ? 0 : 1;
 
                 int familyIndex = IndexOf(_fontList, family);
@@ -246,20 +222,6 @@ namespace rNotes
                 }
             }
             return -1;
-        }
-
-        private void OnEditorSelected(object sender, EventArgs e)
-        {
-            if (_updating || _editorList.SelectedIndex < 0)
-            {
-                return;
-            }
-            EditorMode mode = _editorList.SelectedIndex == 1 ? EditorMode.Monaco : EditorMode.BuiltIn;
-            Action<EditorMode> chosen = EditorChosen;
-            if (chosen != null)
-            {
-                chosen(mode);
-            }
         }
 
         private void OnLineNumberSelected(object sender, EventArgs e)
@@ -332,7 +294,10 @@ namespace rNotes
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            _fontList.Focus();
+            // A modeless window can be shown before it becomes active. Focusing the
+            // family list now would be lost to the window activation, so do it once
+            // the message loop has made the window active.
+            BeginInvoke(new Action(delegate { _fontList.Focus(); }));
         }
 
         /// <summary>

@@ -11,11 +11,10 @@ using Microsoft.Web.WebView2.WinForms;
 namespace rNotes
 {
     /// <summary>
-    /// The alternative editor surface: a WebView2 hosting the bundled Monaco
-    /// editor. The control owns the browser and the text handshake; the form only
-    /// sees cached text, caret/selection reports and command events, so the rest of
-    /// the app does not depend on WebView2 at all (the built-in editor keeps working
-    /// on a machine without the Evergreen runtime).
+    /// The editor surface: a WebView2 hosting the bundled Monaco editor. The
+    /// control owns the browser and the text handshake; the form only sees cached
+    /// text, caret/selection reports and command events, so the rest of the app
+    /// does not depend on WebView2 details.
     /// </summary>
     internal sealed class MonacoEditorHost : UserControl
     {
@@ -36,6 +35,8 @@ namespace rNotes
         private string _pendingSearch;
         private int _pendingSearchStart;
         private bool _pendingSearchSet;
+        private bool _pendingFocus;
+        private bool _pendingFocusToEnd;
 
         public event EventHandler TextChangedByUser;
         public event EventHandler SaveRequested;
@@ -164,7 +165,7 @@ namespace rNotes
             }
         }
 
-        /// <summary>Shows or hides Monaco's line-number gutter. The built-in editor ignores it.</summary>
+        /// <summary>Shows or hides Monaco's line-number gutter.</summary>
         public void SetLineNumbers(bool value)
         {
             _lineNumbers = value;
@@ -172,6 +173,15 @@ namespace rNotes
             {
                 Post(new Dictionary<string, object> { { "cmd", "lineNumbers" }, { "value", value } });
             }
+        }
+
+        /// <summary>
+        /// Cancels a focus request made before the page finished loading, so a
+        /// window opened during startup (settings, for example) keeps the keyboard.
+        /// </summary>
+        public void CancelPendingFocus()
+        {
+            _pendingFocus = false;
         }
 
         public void Select(int start, int length)
@@ -236,9 +246,31 @@ namespace rNotes
 
         public void FocusEditor(bool toEnd)
         {
-            if (_ready)
+            _pendingFocus = true;
+            _pendingFocusToEnd = toEnd;
+            if (!_ready)
             {
-                Post(new Dictionary<string, object> { { "cmd", "focus" }, { "toEnd", toEnd } });
+                return;
+            }
+            SetNativeFocus();
+            Post(new Dictionary<string, object> { { "cmd", "focus" }, { "toEnd", toEnd } });
+            _pendingFocus = false;
+        }
+
+        /// <summary>
+        /// The WebView2 is a separate HWND: giving the WinForms control focus is not
+        /// enough, the browser child has to take the keyboard focus for the page's
+        /// editor to receive what is typed next.
+        /// </summary>
+        private void SetNativeFocus()
+        {
+            if (!IsDisposed && Visible)
+            {
+                Focus();
+                if (_web != null && !_web.IsDisposed)
+                {
+                    _web.Focus();
+                }
             }
         }
 
@@ -364,6 +396,13 @@ namespace rNotes
                     { "cmd", "search" }, { "term", term }, { "start", _pendingSearchStart }
                 });
                 _pendingSearchSet = false;
+            }
+
+            if (_pendingFocus)
+            {
+                SetNativeFocus();
+                Post(new Dictionary<string, object> { { "cmd", "focus" }, { "toEnd", _pendingFocusToEnd } });
+                _pendingFocus = false;
             }
         }
 
