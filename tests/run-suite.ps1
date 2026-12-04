@@ -18,7 +18,7 @@ param(
 $order = @(
   "ui-smoke", "welcome", "hover", "scrollbar", "notes-io", "titles", "restore",
   "menus", "trim", "close-guard", "zoom-center", "long-name", "exports", "find",
-  "monaco", "focus-caret", "font-picker"
+  "monaco", "spell", "focus-caret", "font-picker"
 )
 
 if ($List) {

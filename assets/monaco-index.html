@@ -11,6 +11,7 @@
     #editor { position: absolute; inset: 0; }
     .rnotes-find-match { background-color: rgba(224, 87, 26, 0.24); border-radius: 2px; }
     .rnotes-find-current { background-color: rgba(224, 87, 26, 0.58); border-radius: 2px; }
+    .rnotes-spell { text-decoration: underline wavy #c0603a; text-underline-offset: 2px; text-decoration-skip-ink: none; }
     .rnotes-bold { font-weight: 600; }
     .rnotes-s145 { font-size: 1.45em !important; }
     .rnotes-s135 { font-size: 1.35em !important; }
@@ -23,6 +24,8 @@
 <body>
   <div id="editor"></div>
   <script src="vs/loader.js"></script>
+  <script src="spell/nspell.js"></script>
+  <script src="spell/spell.js"></script>
   <script>
     (function () {
       'use strict';
@@ -35,6 +38,7 @@
 
       var editor = null;
       var model = null;
+      var spell = null;
       var suppress = false;
       var searchIds = [];
       var currentIds = [];
@@ -281,6 +285,15 @@
         editor.onDidChangeCursorPosition(sendCursor);
         editor.onDidChangeCursorSelection(sendCursor);
 
+        if (window.rnotesSpell) {
+          spell = window.rnotesSpell.create({
+            editor: editor,
+            model: model,
+            monaco: monaco,
+            post: post
+          });
+        }
+
         document.addEventListener('keydown', function (e) {
           var key = (e.key || '').toLowerCase();
           if (e.ctrlKey && !e.altKey && key === 's') {
@@ -320,6 +333,10 @@
               });
               clearSearch();
               applyHeadings();
+              if (spell) {
+                spell.setUserWords(message.spellWords || []);
+                spell.setEnabled(message.spell !== false);
+              }
               break;
             case 'setText':
               suppress = true;
@@ -327,6 +344,7 @@
               suppress = false;
               clearSearch();
               applyHeadings();
+              if (spell) { spell.rescan(); }
               break;
             case 'setFont':
               currentPx = toPixels(message.size || 11.5);
@@ -342,6 +360,9 @@
               break;
             case 'lineNumbers':
               editor.updateOptions({ lineNumbers: message.value ? 'on' : 'off' });
+              break;
+            case 'spellEnabled':
+              if (spell) { spell.setEnabled(!!message.value); }
               break;
             case 'search':
               doSearch(message.term || '', message.start || 0);

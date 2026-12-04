@@ -50,28 +50,38 @@ the left, the editor on the right.
   shows every note again.
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
+- **Spelling**: English spell checking runs in the editor and underlines misspelled
+  words as you type. Fenced code, inline code, URLs, e-mail addresses and link
+  targets are skipped. `F2` corrects the word at the caret, or moves to the next
+  misspelling and corrects that one; the change goes through the normal undo stack
+  and autosave. Right-clicking a misspelled word puts up to six replacements at the
+  top of the editor menu, followed by "Add to dictionary" (kept in
+  `rNotes\lib\cfg\userdict.txt`) and "Ignore" for this session. The settings
+  window can turn the marks off. The Hunspell dictionary and its suggestion list
+  ship inside the exe, so checking works with no network.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
   quotes, fenced code, bold/italic, inline code and links are coloured. The
   document stays plain text; colours are presentation only.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
-- **Settings window** behind the gear: pick the font face, the font size and
-  whether the editor shows line numbers from dark lists. Monaco is the only
-  editor; its settings apply immediately and are remembered between runs.
+- **Settings window** behind the gear: pick the font face, the font size, whether
+  the editor shows line numbers and whether spelling is checked. The settings
+  apply immediately and are remembered between runs.
   Monaco keeps the dark palette and word wrap, adds a minimap-free markdown
   view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and
   `Ctrl`+wheel. The caret position in every note is remembered too, so a note
   reopens where you left it, even after a restart.
 - **Monaco is bundled**: the editor, the WebView2 assemblies and the native
   loader ship inside the exe. On startup the WebView2 files are checked and
-  unpacked: the page into `rNotes\editor\` and the assemblies into
+  unpacked: the page into `rNotes\lib\editor\` and the assemblies into
   `rNotes\lib\dlls\`, so the app needs no network or installer and the exe
-  alone can build what it needs. It runs in the Microsoft Edge WebView2
-  Runtime; if that runtime is missing, or the folder cannot be written, rNotes
-  says so before opening a note and stops, rather than falling back to a
-  second editor. Monaco headings are bold and grow with their level (H1 to
-  H4); a heading too long to fit at a larger size stays at body size so its
-  wrapping stays exact.
+  alone can build what it needs. The spelling dictionary and its suggestion
+  list are unpacked beside the page the same way. It runs in the Microsoft
+  Edge WebView2 Runtime; if that runtime is missing, or the folder cannot be
+  written, rNotes says so before opening a note and stops, rather than falling
+  back to a second editor. Monaco headings are bold and grow with their level
+  (H1 to H4); a heading too long to fit at a larger size stays at body size so
+  its wrapping stays exact.
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
   wheel down to the previous one; the choice is written to the settings file
   (`rNotes\lib\cfg\rnotes.cfg`) when the wheel stops.
@@ -98,9 +108,12 @@ rNotes\                 everything the app writes
   notes\                your notes as .md files
   exports\              HTML and PDF exports
   lib\                  everything that is not a note or an export
-    cfg\rnotes.cfg      settings and per-note caret positions (created on first run)
+    cfg\                settings, caret positions and the spelling dictionary
+      rnotes.cfg        settings and per-note caret positions (created on first run)
+      userdict.txt      words added from the spelling menu (created on demand)
     dlls\               WebView2 assemblies, unpacked from the exe at startup
     editor\             Monaco, unpacked from the exe at startup
+      spell\            the spelling dictionary and its suggestion list
     webview2\           the WebView2 browser profile, created on first use
 ```
 
@@ -132,6 +145,7 @@ note.
 | `Ctrl+S` | Save now |
 | `Ctrl`+wheel | Larger (`up`) or smaller (`down`) editor font |
 | `Ctrl+Shift+F` | Focus the in-note search |
+| `F2` | Correct the word at the caret, or the next misspelling |
 | `Enter` in the in-note search | Next match |
 | `Shift+Enter` in the in-note search | Previous match |
 | `Esc` in the in-note search | Clear the search |
@@ -207,6 +221,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/long-name.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/exports.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/find.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/monaco.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/spell.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/focus-caret.ps1
 ```
 
@@ -259,8 +274,14 @@ inside the note, hides and shows the line numbers from the settings window
 (checking the gutter shift and the restart handshake), restarts, saves on a
 note switch and on close, proves a folder holding only the exe still starts,
 and blocks the dlls folder to prove the app reports the failed unpack and stops
-before showing a note. `focus-caret.ps1` clicks between notes and types without
-touching the editor first, checks that the caret stays where it was left in each
-note, and restarts to prove those positions come back from the settings file.
-All seventeen run against a copy of the exe (and the WebView2 Runtime) in
+before showing a note. `spell.ps1` starts with a note full of misspellings, checks
+that the dictionary is unpacked, presses F2 through the words and reads each
+correction back from the note file, proves a misspelling inside a fenced code
+block is left alone, right-clicks a word and clicks a suggested replacement,
+adds a word to the dictionary and shows it is skipped after a restart, and turns
+the Spelling switch off and on from the settings window. `focus-caret.ps1` clicks
+between notes and types without touching the editor first, checks that the caret
+stays where it was left in each note, and restarts to prove those positions come
+back from the settings file.
+All eighteen run against a copy of the exe (and the WebView2 Runtime) in
 `%TEMP%\...` so your own notes are never touched.

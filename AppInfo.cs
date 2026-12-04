@@ -58,6 +58,12 @@ namespace rNotes
             get { return Path.Combine(LibFolder, "cfg", "rnotes.cfg"); }
         }
 
+        /// <summary>Words added from the editor's spelling menu.</summary>
+        public static string UserDictionaryFile
+        {
+            get { return Path.Combine(LibFolder, "cfg", "userdict.txt"); }
+        }
+
         public static string DllsFolder
         {
             get { return Path.Combine(LibFolder, "dlls"); }

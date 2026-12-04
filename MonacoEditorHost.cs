@@ -29,6 +29,7 @@ namespace rNotes
         private float _size = 11.5f;
         private bool _readOnly;
         private bool _lineNumbers = true;
+        private bool _spellCheck = true;
 
         private int _pendingSelectStart = -1;
         private int _pendingSelectLength;
@@ -47,6 +48,9 @@ namespace rNotes
         public event Action<int> FontZoomRequested;
         public event Action<int, int, int, int> CaretMoved;
         public event Action<string> Failed;
+
+        /// <summary>A short message the page wants in the status bar.</summary>
+        public event Action<string> Notice;
 
         public MonacoEditorHost()
         {
@@ -172,6 +176,16 @@ namespace rNotes
             if (_ready)
             {
                 Post(new Dictionary<string, object> { { "cmd", "lineNumbers" }, { "value", value } });
+            }
+        }
+
+        /// <summary>Turns the page's spell checker on or off.</summary>
+        public void SetSpellCheck(bool value)
+        {
+            _spellCheck = value;
+            if (_ready)
+            {
+                Post(new Dictionary<string, object> { { "cmd", "spellEnabled" }, { "value", value } });
             }
         }
 
@@ -361,6 +375,25 @@ namespace rNotes
                         zoom(NumberOf(message, "direction", 0) < 0 ? -1 : 1);
                     }
                     break;
+
+                case "spellAdd":
+                    {
+                        string word = TextOf(message, "word");
+                        if (word.Length > 0 && !UserDictionary.Add(word))
+                        {
+                            RaiseNotice("The word could not be added to the dictionary");
+                        }
+                    }
+                    break;
+
+                case "spellFixed":
+                    RaiseNotice("Corrected \"" + TextOf(message, "from") + "\" to \"" +
+                        TextOf(message, "to") + "\"");
+                    break;
+
+                case "spellNotice":
+                    RaiseNotice(TextOf(message, "text"));
+                    break;
             }
         }
 
@@ -374,7 +407,9 @@ namespace rNotes
                 { "family", _family },
                 { "size", _size },
                 { "readOnly", _readOnly },
-                { "lineNumbers", _lineNumbers }
+                { "lineNumbers", _lineNumbers },
+                { "spell", _spellCheck },
+                { "spellWords", UserDictionary.Load() }
             });
 
             if (_pendingSelectStart >= 0)
@@ -447,6 +482,15 @@ namespace rNotes
             if (handler != null)
             {
                 handler(this, EventArgs.Empty);
+            }
+        }
+
+        private void RaiseNotice(string text)
+        {
+            Action<string> notice = Notice;
+            if (notice != null && !string.IsNullOrEmpty(text))
+            {
+                notice(text);
             }
         }
 

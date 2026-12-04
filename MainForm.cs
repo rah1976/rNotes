@@ -434,6 +434,7 @@ namespace rNotes
             host.FindNextRequested += delegate { FindNextShortcut(); };
             host.FontZoomRequested += OnEditorFontZoom;
             host.Failed += OnMonacoFailed;
+            host.Notice += delegate(string text) { SetMessage(text); };
         }
 
         /// <summary>
@@ -450,6 +451,7 @@ namespace rNotes
             _monacoStarted = true;
             host.SetFont(_cfg.FontName, _cfg.FontSize);
             host.SetLineNumbers(_cfg.MonacoLineNumbers);
+            host.SetSpellCheck(_cfg.SpellCheck);
             host.Start();
         }
 
@@ -1461,13 +1463,16 @@ namespace rNotes
 
             if (_settingsForm == null)
             {
-                _settingsForm = new SettingsForm(_cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
+                _settingsForm = new SettingsForm(
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
                 _settingsForm.FontChosen = SetEditorFont;
                 _settingsForm.LineNumbersChosen = SetMonacoLineNumbers;
+                _settingsForm.SpellingChosen = SetSpellCheck;
             }
             else
             {
-                _settingsForm.SetValues(_cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
+                _settingsForm.SetValues(
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
             }
 
             if (_settingsForm.Visible)
@@ -1501,6 +1506,19 @@ namespace rNotes
             {
                 host.SetLineNumbers(show);
             }
+        }
+
+        /// <summary>Shows or hides the editor's spelling marks and records the pick.</summary>
+        private void SetSpellCheck(bool on)
+        {
+            _cfg.SpellCheck = on;
+            _cfg.Save();
+            MonacoEditorHost host = MonacoHost();
+            if (host != null)
+            {
+                host.SetSpellCheck(on);
+            }
+            SetMessage(on ? "Spell checking on" : "Spell checking off");
         }
 
         /// <summary>
@@ -1544,7 +1562,8 @@ namespace rNotes
             }
             if (_settingsForm != null)
             {
-                _settingsForm.SetValues(_cfg.FontName, size, _cfg.MonacoLineNumbers);
+                _settingsForm.SetValues(
+                    _cfg.FontName, size, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
             }
         }
 

@@ -16,6 +16,7 @@ namespace rNotes
         public bool Maximized;
         public int SidebarWidth = 190;
         public bool MonacoLineNumbers = true;
+        public bool SpellCheck = true;
         public string FontName = "Segoe UI";
         public float FontSize = 11.5f;
         public string LastNote = "";
@@ -61,6 +62,7 @@ namespace rNotes
                         case "maximized": s.Maximized = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "sidebar": s.SidebarWidth = ParseInt(value, s.SidebarWidth); break;
                         case "linenumbers": s.MonacoLineNumbers = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
+                        case "spell": s.SpellCheck = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "font": if (value.Length > 0) s.FontName = value; break;
                         case "size": s.FontSize = ParseFloat(value, s.FontSize); break;
                         case "last": s.LastNote = value; break;
@@ -101,6 +103,7 @@ namespace rNotes
                     "maximized=" + (Maximized ? "1" : "0"),
                     "sidebar=" + SidebarWidth.ToString(CultureInfo.InvariantCulture),
                     "linenumbers=" + (MonacoLineNumbers ? "1" : "0"),
+                    "spell=" + (SpellCheck ? "1" : "0"),
                     "font=" + FontName,
                     "size=" + FontSize.ToString("0.##", CultureInfo.InvariantCulture),
                     "last=" + LastNote
