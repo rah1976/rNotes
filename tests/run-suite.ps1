@@ -76,7 +76,7 @@ $totalFail = ($results | Measure-Object -Property fail -Sum).Sum
 $elapsed = ((Get-Date) - $started).TotalSeconds
 
 Write-Output ""
-Write-Output ("{0} harnesses  {1} passed  {2} failed  {3:N0}s of waiting  {4:N1}s wall" -f `
+Write-Output ("{0} harnesses  {1} passed  {2} failed  {3:N0}s in the harnesses  {4:N0}s wall" -f `
   $results.Count, $totalPass, $totalFail, (($results | Measure-Object -Property seconds -Sum).Sum), $elapsed)
 if ($totalFail -gt 0) {
   Write-Output ""
