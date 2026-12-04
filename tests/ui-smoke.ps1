@@ -38,6 +38,8 @@ public class Nat {
 }
 "@
 
+. (Join-Path $PSScriptRoot "waits.ps1")
+
 function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
 }
@@ -51,7 +53,9 @@ function Activate($h) {
   [Nat]::SetForegroundWindow($h) | Out-Null
   [Nat]::SetFocus($h) | Out-Null
   [Nat]::AttachThreadInput($myThread, $fgThread, $false) | Out-Null
-  Start-Sleep -Milliseconds 300
+  $deadline = (Get-Date).AddMilliseconds(400)
+  while ((Get-Date) -lt $deadline -and [Nat]::GetForegroundWindow() -ne $h) { Start-Sleep -Milliseconds 15 }
+  Start-Sleep -Milliseconds 40
 }
 
 function ClientPoint($h, $x, $y) {
@@ -68,7 +72,8 @@ function ClickClient($h, $x, $y) {
   [Nat]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
   Start-Sleep -Milliseconds 60
   [Nat]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-  Start-Sleep -Milliseconds 250
+  Wait-InputIdle $h 400
+  Start-Sleep -Milliseconds 60
 }
 
 function Shot($h, $name) {
@@ -139,7 +144,8 @@ Start-Sleep -Milliseconds 200
 Start-Sleep -Milliseconds 600
 $before = if (Test-Path $untitled) { Get-Content -Raw -LiteralPath $untitled } else { "" }
 Assert ($before -notmatch "Hello autosave") "not written before the 10 s idle delay"
-Start-Sleep -Seconds 12
+# The delay is real; wait for the write rather than sleeping past it.
+Wait-Until { (Get-Content -Raw -LiteralPath $untitled -ErrorAction SilentlyContinue) -match "Hello autosave" } 12000 100 | Out-Null
 $after = Get-Content -Raw -LiteralPath $untitled
 Assert ($after -match "Hello autosave") "autosaved after 10 s idle"
 Shot $h "02-typed"
@@ -228,14 +234,17 @@ Assert ($proc2.MainWindowTitle -eq "rNotes - Quokka") "the new note opens: '$($p
 Shot $h2 "09-created"
 
 # ---------------------------------------------------------------- empty state
-while (@(Get-ChildItem $notesDir -Filter "*.md").Count -gt 0) {
+$guard = 0
+while (@(Get-ChildItem $notesDir -Filter "*.md").Count -gt 0 -and $guard -lt 20) {
+  $guard++
+  $left = @(Get-ChildItem $notesDir -Filter "*.md").Count
   Activate $h2
   ClickClient $h2 90 92
   Start-Sleep -Milliseconds 300
   ClickClient $h2 82 20
-  Start-Sleep -Milliseconds 700
   [System.Windows.Forms.SendKeys]::SendWait("%y")
-  Start-Sleep -Milliseconds 700
+  # Confirm the delete landed instead of sleeping 700 ms for every note.
+  Wait-Until { @(Get-ChildItem $notesDir -Filter "*.md").Count -lt $left } 4000 50 | Out-Null
 }
 Assert (@(Get-ChildItem $notesDir -Filter "*.md").Count -eq 0) "every note can be deleted"
 Start-Sleep -Seconds 1

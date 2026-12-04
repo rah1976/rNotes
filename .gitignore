@@ -1,4 +1,4 @@
-bin/
+﻿bin/
 obj/
 publish/
 notes/
@@ -10,3 +10,4 @@ editor/
 webview2/
 __pycache__/
 *.pyc
+tests/logs/

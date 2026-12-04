@@ -96,6 +96,8 @@ public class MN {
 }
 "@
 
+. (Join-Path $PSScriptRoot "waits.ps1")
+
 $script:fails = 0
 function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
@@ -112,14 +114,15 @@ function Open-Settings($p) {
   [MN]::Activate($p.MainWindowHandle)
   $pt = GearPoint $p.MainWindowHandle
   [MN]::Click($pt.X, $pt.Y)
-  Start-Sleep -Milliseconds 600
-  return [MN]::Find($p.Id, "rNotes settings")
+  # Wait for the window itself, not for a fixed 600 ms.
+  return Wait-Window { [MN]::Find($p.Id, "rNotes settings") } 4000
 }
 
 function Close-Settings($settings) {
   [MN]::Activate($settings)
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
-  Start-Sleep -Milliseconds 450
+  # Escape hides the window; wait for it to be gone rather than 450 ms of hope.
+  Wait-NoWindow $settings 4000
 }
 
 function Gui($proc, $flag) {

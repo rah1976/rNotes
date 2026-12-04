@@ -95,6 +95,8 @@ public class FP {
 }
 "@
 
+. (Join-Path $PSScriptRoot "waits.ps1")
+
 $script:fails = 0
 function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
@@ -174,7 +176,7 @@ for ($i = 0; $i -lt $arialIndex; $i++) {
   [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
   Start-Sleep -Milliseconds 100
 }
-Start-Sleep -Milliseconds 900
+Wait-Cfg $cfgPath "font" "Arial" 2000 | Out-Null
 $cfg = Cfg $cfgPath
 Assert ($cfg["font"] -eq "Arial") ("Down walks to Arial (" + $cfg["font"] + ")")
 
@@ -187,7 +189,7 @@ for ($i = 0; $i -lt 9; $i++) {
   [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
   Start-Sleep -Milliseconds 100
 }
-Start-Sleep -Milliseconds 900
+Wait-Cfg $cfgPath "size" "14" 2000 | Out-Null
 $cfg = Cfg $cfgPath
 Assert ($cfg["size"] -eq "14") ("Down walks to size 14 (" + $cfg["size"] + ")")
 [FP]::Shot($settings, (Join-Path $WorkDir "shots/01-picked.png"))
@@ -206,12 +208,12 @@ Start-Sleep -Milliseconds 300
 
 # The family list opens on the saved family: one Down leaves it, one Up returns.
 [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
-Start-Sleep -Milliseconds 700
+Wait-Cfg $cfgPath "font" "Arial" 2000 -Not | Out-Null
 $cfg = Cfg $cfgPath
 $afterDown = $cfg["font"]
 Assert ($afterDown -ne "Arial") ("the saved family was selected at open (Down chose '" + $afterDown + "')")
 [System.Windows.Forms.SendKeys]::SendWait("{UP}")
-Start-Sleep -Milliseconds 700
+Wait-Cfg $cfgPath "font" "Arial" 2000 | Out-Null
 $cfg = Cfg $cfgPath
 Assert ($cfg["font"] -eq "Arial") ("Up returns to the saved family (" + $cfg["font"] + ")")
 
@@ -219,11 +221,11 @@ Assert ($cfg["font"] -eq "Arial") ("Up returns to the saved family (" + $cfg["fo
 [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
 Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
-Start-Sleep -Milliseconds 700
+Wait-Cfg $cfgPath "size" "15" 2000 | Out-Null
 $cfg = Cfg $cfgPath
 Assert ($cfg["size"] -eq "15") ("the saved size was selected at open (Down chose " + $cfg["size"] + ")")
 [System.Windows.Forms.SendKeys]::SendWait("{UP}")
-Start-Sleep -Milliseconds 700
+Wait-Cfg $cfgPath "size" "14" 2000 | Out-Null
 $cfg = Cfg $cfgPath
 Assert ($cfg["size"] -eq "14") ("Up returns to the saved size (" + $cfg["size"] + ")")
 [FP]::Shot($settings, (Join-Path $WorkDir "shots/02-restart.png"))
@@ -246,7 +248,7 @@ Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
 Start-Sleep -Milliseconds 700
 [System.Windows.Forms.SendKeys]::SendWait("{UP}")
-Start-Sleep -Milliseconds 800
+Wait-Cfg $cfgPath "font" "No Such Font Family" 2000 -Not | Out-Null
 $cfg = Cfg $cfgPath
 $shownFont = $cfg["font"]
 Assert ($shownFont.Length -gt 0 -and $shownFont -ne "No Such Font Family") ("an unknown family falls back to a real one (" + $shownFont + ")")

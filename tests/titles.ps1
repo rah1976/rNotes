@@ -40,6 +40,8 @@ public class T {
 }
 "@
 
+. (Join-Path $PSScriptRoot "waits.ps1")
+
 $script:fails = 0
 function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
@@ -52,7 +54,11 @@ function Activate($h) {
   [T]::AttachThreadInput($mt, $ft, $true) | Out-Null
   [T]::SetForegroundWindow($h) | Out-Null
   [T]::AttachThreadInput($mt, $ft, $false) | Out-Null
-  Start-Sleep -Milliseconds 350
+  # The window is foreground when the call returns; wait for it to be so, then
+  # let the activation paint, instead of sleeping a flat 350 ms.
+  $deadline = (Get-Date).AddMilliseconds(400)
+  while ((Get-Date) -lt $deadline -and [T]::GetForegroundWindow() -ne $h) { Start-Sleep -Milliseconds 15 }
+  Start-Sleep -Milliseconds 40
 }
 
 function Click($h, $x, $y) {
@@ -64,7 +70,10 @@ function Click($h, $x, $y) {
   [T]::mouse_event(2,0,0,0,[IntPtr]::Zero)
   Start-Sleep -Milliseconds 70
   [T]::mouse_event(4,0,0,0,[IntPtr]::Zero)
-  Start-Sleep -Milliseconds 400
+  # Clicking may open a dialog or move the selection; wait for the app to have
+  # handled it rather than for a fixed 400 ms.
+  Wait-InputIdle $h 400
+  Start-Sleep -Milliseconds 60
 }
 
 # Replace the first line of the open note: focus the editor, select line one, type.
@@ -166,8 +175,7 @@ $p.Refresh()
 Assert ($p.MainWindowTitle -eq "rNotes - Beta") ("clicking the row opens Beta ('" + $p.MainWindowTitle + "')")
 Retype-FirstLine $h "Taken"
 Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 900
+Save-Note $notes 1200
 $taken2 = Join-Path $notes "Taken 2.md"
 Assert (Test-Path $taken2) "a name that is taken gets a number instead of overwriting the other note"
 $taken2Text = Get-Content -Raw -LiteralPath $taken2
@@ -183,8 +191,7 @@ Click $h 600 340
 [System.Windows.Forms.SendKeys]::SendWait("^{END}")
 [System.Windows.Forms.SendKeys]::SendWait(" more body")
 Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 900
+Save-Note $notes 1200
 $status = StatusText $h
 Assert (Test-Path $taken2) "a numbered note keeps its name on the next save"
 Assert (-not (Test-Path (Join-Path $notes "Taken 3.md"))) "the note does not chase the name another note owns"
@@ -194,24 +201,21 @@ Assert (-not ($status -match "could not be renamed")) ("a repeat save reports no
 # ---------------------------------------------------------------- no usable name
 Retype-FirstLine $h "{DELETE}"
 Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 900
+Save-Note $notes 1200
 Assert (Test-Path $taken2) "an empty first line leaves the file name alone"
 Assert (@(Get-ChildItem $notes -Filter "*.md").Count -eq 3) ("no extra file appeared (" + @(Get-ChildItem $notes -Filter "*.md").Count + ")")
 
 # ---------------------------------------------------------------- a name Windows cannot use
 Retype-FirstLine $h "A/B:C"
 Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 900
+Save-Note $notes 1200
 Assert (Test-Path (Join-Path $notes "A B C.md")) "characters Windows forbids become spaces"
 Assert (-not (Test-Path $taken2)) "the file moved again"
 
 # ---------------------------------------------------------------- heading mark
 Retype-FirstLine $h "# Project"
 Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("^s")
-Start-Sleep -Milliseconds 900
+Save-Note $notes 1200
 Assert (Test-Path (Join-Path $notes "Project.md")) "a leading heading mark is not part of the name"
 Assert (-not (Test-Path (Join-Path $notes "# Project.md"))) "the file is not called '# Project.md'"
 

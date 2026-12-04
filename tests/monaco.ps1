@@ -104,6 +104,8 @@ public class MN {
 }
 "@
 
+. (Join-Path $PSScriptRoot "waits.ps1")
+
 $script:fails = 0
 function Assert($cond, $msg) {
   if ($cond) { Write-Output ("PASS  " + $msg) } else { Write-Output ("FAIL  " + $msg); $script:fails++ }
@@ -300,14 +302,13 @@ Start-Sleep -Milliseconds 500
 # tells the two states apart.
 [MN]::Activate($h)
 [MN]::Click($h, 142, 20)
-Start-Sleep -Milliseconds 800
-$settings = [MN]::FindWindow($p.Id, "rNotes settings")
+$settings = Wait-Window { [MN]::FindWindow($p.Id, "rNotes settings") } 4000
 Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window for line numbers"
 if ($settings -ne [IntPtr]::Zero) {
   Shot $settings (Join-Path $WorkDir "shots/02-settings-line-numbers.png") $false
   [MN]::Activate($settings)
   [MN]::Click($settings, 60, 63)
-  Start-Sleep -Milliseconds 1200
+  Wait-Cfg $cfgPath "linenumbers" "0" 3000 | Out-Null
   $cfg = Cfg $cfgPath
   Assert ($cfg["linenumbers"] -eq "0") ("picking Off for line numbers records linenumbers=0 (" + $cfg["linenumbers"] + ")")
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -323,7 +324,7 @@ if ($settings -ne [IntPtr]::Zero) {
   Assert ($settings -ne [IntPtr]::Zero) "the gear reopens the settings window"
   [MN]::Activate($settings)
   [MN]::Click($settings, 60, 41)
-  Start-Sleep -Milliseconds 1200
+  Wait-Cfg $cfgPath "linenumbers" "1" 3000 | Out-Null
   $cfg = Cfg $cfgPath
   Assert ($cfg["linenumbers"] -eq "1") ("picking On records linenumbers=1 (" + $cfg["linenumbers"] + ")")
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -340,13 +341,12 @@ if ($settings -ne [IntPtr]::Zero) {
 # to the page, not just in the live update.
 [MN]::Activate($h)
 [MN]::Click($h, 142, 20)
-Start-Sleep -Milliseconds 800
-$settings = [MN]::FindWindow($p.Id, "rNotes settings")
+$settings = Wait-Window { [MN]::FindWindow($p.Id, "rNotes settings") } 4000
 Assert ($settings -ne [IntPtr]::Zero) "the gear opens the settings window before the restart"
 if ($settings -ne [IntPtr]::Zero) {
   [MN]::Activate($settings)
   [MN]::Click($settings, 60, 63)
-  Start-Sleep -Milliseconds 1000
+  Wait-Cfg $cfgPath "linenumbers" "0" 3000 | Out-Null
   [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
   Start-Sleep -Milliseconds 500
 }
@@ -374,7 +374,7 @@ Assert ($restartLeft -le ($offLeft + 3)) ("the restart starts with the line numb
 [System.Windows.Forms.SendKeys]::SendWait(" switch-source")
 Start-Sleep -Milliseconds 400
 [MN]::Click($h, 60, 113)
-Start-Sleep -Milliseconds 1200
+Wait-Until { (Get-Content -LiteralPath $alphaPath -Raw).Contains("switch-source") } 2500 | Out-Null
 $p.Refresh()
 Assert ($p.MainWindowTitle -eq "rNotes - Beta") ("clicking Beta opens it ('" + $p.MainWindowTitle + "')")
 Assert ((Get-Content -LiteralPath $alphaPath -Raw).Contains("switch-source")) "switching notes saves the outgoing Monaco note"

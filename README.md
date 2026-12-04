@@ -164,7 +164,31 @@ the status bar all read the same number.
 ## Tests
 
 The UI harnesses drive the real executable with mouse and keyboard input and
-write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures):
+write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures).
+One command runs them all and times each:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -Only find,titles
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -List
+```
+
+It prints one line per harness (`PASS` count, `FAIL` count, seconds), repeats the
+failures at the end, keeps each harness's full output in `tests/logs\`, and exits
+with the total number of failed assertions. `-Only` takes names or leading
+fragments, so a change to the exporter can be checked without the whole suite.
+The harnesses take the desktop's foreground window and type into it, so they run
+one at a time; each keeps its own folder under `%TEMP%` so a run leaves your own
+notes alone.
+
+Every harness waits on the effect it is about to assert - the settings window
+appearing, a key reaching `rnotes.cfg`, the notes folder settling after a save,
+the app draining its input queue - through `tests/waits.ps1`, and only falls back
+to the old fixed sleep once its allowance is spent. A fixed sleep is used where
+the test asserts that something did *not* happen (no save before the autosave
+delay) or where the app is genuinely busy (the ~3 s WebView2 start).
+
+A single harness still runs on its own:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui-smoke.ps1
