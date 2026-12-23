@@ -3,6 +3,9 @@
 > The built-in editor and the editor-surface option were removed in v1.1.112;
 > Monaco is now the only editor. The references to the built-in editor below
 > describe the builds that were audited, not the current UI.
+>
+> A second pass audited v1.1.121 (Monaco editor, spelling, exports); it is at the
+> end of this file and continues the B-numbering from B16.
 
 First pass audited after v0.1.42 (hover repaint fix); this pass re-read every file
 and probed the remaining paths at v0.1.49 against v0.1.52. Every item below was read
@@ -286,3 +289,234 @@ checks the pill names a real family and that the corrected name is written back.
 5. B6, B11, B14 (fonts, scrollbar, status bar) — done.
 6. B8 (restore the last note), B9 (menu lifetime), B15 (font fallback) — done.
    B10 (keyboard access to the toolbar) is left as is by request.
+
+---
+
+# Second pass — v1.1.121 (Monaco editor, spelling, exports)
+
+Audited HEAD `baddbf0` (v1.1.121), built unchanged as v1.1.122 in a scratch copy;
+no source file was changed for this pass. Tags: `[reproduced]` = a probe against the
+built exe or the bundled Monaco page showed it, `[code]` = read and traced, not driven.
+Severity follows the table at the top of this file.
+
+## Baseline (this pass)
+
+- `dotnet build rNotes.sln -c Release`: 0 warnings, 0 errors. The build increments
+  `buildnumber.txt`, so it was run in a copy, not this tree.
+- `tests/run-suite.ps1` against that build, first run (unmodified harnesses):
+  **279 pass / 23 fail**. The failures were not product failures: the harnesses'
+  `Activate` (AttachThreadInput + SetForegroundWindow, no Alt unlock) could not take the
+  foreground from the terminal that launched them, and a UIA read right after start
+  showed keyboard focus still on the runner's terminal (or on the note list), so the
+  typed keys and clicks went to the wrong window. A copy of `tests/` with an Alt-key
+  unlock added to every `Activate` scored **248 pass / 16 fail** on the same exe; those
+  16 are timing-sensitive steps in hover / notes-io / menus / close-guard / exports /
+  font-picker, each of which passed all (or more) of its checks in the other run. The
+  one deterministic harness defect found is B24. The suite cannot be called green or
+  red on this machine without a reliable activation.
+
+## Critical
+
+### B16 — Switching notes right after typing can overwrite the newly opened note with the previous note's text — [reproduced]
+
+`assets/monaco-index.html:273` (`onDidChangeContent` → `post({type:'change', text: model.getValue()})`),
+`MonacoEditorHost.cs:330` (`case "change"`), `MainForm.cs:458` (`OnMonacoTextChanged`),
+`MainForm.cs:873` (`OpenNote`), `MainForm.cs:1284` (`SaveCurrent`), `MonacoEditorHost.cs:444` (`Post`)
+
+The page posts the whole document after every edit as one asynchronous WebView2
+message, and the host treats the last message it receives as the text of whatever note
+is open *now*. `OpenNote` switches `_currentPath` and `_monacoText` synchronously and
+posts `setText` to the page, but the `change` message for the previous note can still
+be in flight. If it arrives after `OpenNote`'s `_loading` window has closed,
+`OnMonacoTextChanged` stores the previous note's text in `_monacoText` and sets
+`_dirty = true`; the next autosave or `Ctrl+S` writes that text into the newly opened
+note's file and `RenameToTitle` renames the file after the previous note's first line.
+
+Reachability: type a character and click another note row at once (the window is the
+time the page takes to stringify and post the change against the time from key to
+click; larger notes make it wider). Probe against the built exe: note `Alpha` of
+3 388 910 bytes and note `Beta` of 25 bytes, tap `X`, raw-click the Beta row with no
+pause, wait 1.5 s, press `Ctrl+S` — 4 of 4 attempts:
+
+```
+after switch: title='rNotes - Beta'  status=[... Unsaved changes ... 760001 words ...]
+after Ctrl+S: notes: Alpha 2.md | Alpha.md
+  Alpha 2.md  len=3388913  first: Alpha 2\r\n=====\r\n\r\nalpha line 1 of the big ...
+  Alpha.md    len=3388910
+```
+
+`Beta.md` was renamed to `Alpha 2.md` and holds Alpha's 3.39 MB text (Beta's 25 bytes
+are gone); the `X` typed into Alpha was never saved to Alpha. With a 330 KB note the
+same probe missed the window in 3 of 3 switched attempts (the change message beat the
+click) — the race is real but its width scales with the document size and the machine.
+
+Two secondary paths share the cause: `MonacoEditorHost.Post` swallows every exception,
+so a `setText` the browser refuses leaves the page on the old note while `_text` already
+holds the new one (the next change from the page then carries the old text back and the
+same overwrite follows); and closing the window right after a keystroke saves the cached
+copy, which may be one change behind.
+
+Fix direction: stamp every `setText` with a generation and have the page echo it in each
+`change`, dropping changes that do not match the live generation; or stop trusting the
+cached copy on save/switch and fetch `model.getValue()` from the page (request/reply
+message or `ExecuteScriptAsync`). Stop-gap: ignore `change` until the page acknowledges
+the pending `setText`, and do not let `Post` fail silently.
+
+## Medium
+
+### B17 — In-note search stops at 999 matches — [reproduced]
+
+`assets/monaco-index.html:156` (`model.findMatches(term, false, false, false, null, false)`),
+`MainForm.cs:1869` (`CountMatches`), `MainForm.cs:1780` (`OnFindSubmit`)
+
+`findMatches` with no `limitResultCount` returns at most 999 matches (Monaco's
+`FindMatch.defaultLimit`). `doSearch` decorates only those, and when the requested
+offset is past the 999th, `current` falls back to 0; `CountMatches` in C# counts every
+hit. A common term in a large note reports e.g. "1500 matches", highlights the first
+999, and Enter jumps back to the first match after the 999th instead of continuing.
+README.md:46-50 promises "highlights every match in the open note". Probed on the
+bundled Monaco page: a model with 1500 occurrences of `aaa` gives
+`findMatches('aaa', false,false,false,null,false).length == 999`; passing a limit of
+5000 returns 1500. Fix: pass a limit large enough for the document (or page matches),
+cap decorations separately, and only wrap when the search really wrapped.
+
+### B18 — PDF export turns quadratic and freezes the app on a long unbroken line — [reproduced, measured]
+
+`NoteExporter.cs:460` (`WrapParagraph` long-word loop), `NoteExporter.cs:498` (`WrapCode`),
+`NoteExporter.cs:792` (`TextMeasurer.Width`), `MainForm.cs:1729` (export runs on the UI thread)
+
+Fitting a token wider than the line measures `rest.Substring(0, fit)` from the full
+length downward, one GDI+ `MeasureString` per candidate — O(L²); code lines do the same.
+Times measured on the built exe through `NoteExporter.BuildPdf`:
+
+| input | time |
+| --- | --- |
+| paragraph, one 1 000-char word | 25 ms |
+| paragraph, one 2 000-char word | 170 ms |
+| paragraph, one 4 000-char word | 1 006 ms |
+| paragraph, one 8 000-char word | 5 792 ms |
+| paragraph, one 16 000-char word | 39 756 ms |
+| fenced code, one 4 000-char line | 1 030 ms |
+| fenced code, one 8 000-char line | 6 536 ms |
+
+(HTML export of the same notes: 0-1 ms.) A note with a pasted base64 blob, data URL or
+minified line of 20-50k chars blocks the UI for tens of seconds to minutes on one export
+click, with no progress and no cancel. Fix: measure incrementally (add the width of the
+fitting prefix) or binary-search `fit`; for monospace code use a per-character width
+instead of re-measuring substrings.
+
+### B19 — Every keystroke ships the whole document to C# and rescans every line for headings — [reproduced, measured]
+
+`assets/monaco-index.html:273-284` (`model.getValue()` + `applyHeadings()` on every content
+change), `assets/monaco-index.html:68-124` (`applyHeadings`), `MonacoEditorHost.cs:330`,
+`MainForm.cs:458-474` (`OnMonacoTextChanged` → `RefreshWordCount` → `CountWords`),
+`MainForm.cs:134` (sidebar `QueryChanged` → `RefreshList`), `MainForm.cs:747-810`
+(`RefreshList` on every sidebar-search keystroke, `NoteStore.cs:59-68` directory listing
+and sort by `Title()`)
+
+Per inserted character: `JSON.stringify` of the full text and an IPC message of that
+size, a `JavaScriptSerializer` parse of the same text in C#, `CountWords` over it and a
+status repaint; in the page `applyHeadings` pulls `getLinesContent()`, regex-tests every
+line, canvas-measures every heading and re-sends the heading decoration list. None of
+this is debounced (spell checking is). Measured (bundled Monaco page in a browser; the
+app's own serializer and `CountWords` through reflection):
+
+| note | applyHeadings | change message | C# parse | CountWords |
+| --- | --- | --- | --- | --- |
+| 1 000 lines / 54 KB | 4.2 ms | 55 KB | ~1 ms | 0.4 ms |
+| 5 000 lines / 275 KB | 15.0 ms | 280 KB | 3.2 ms | 0.8 ms |
+| 20 000 lines / 1.1 MB | 39.8 ms | 1.14 MB | 11.8 ms | 3.3 ms |
+
+A 5 000-line note costs ~20 ms of main-thread work and a 280 KB message per keystroke
+(1.1 MB note: ~60 ms and 1.14 MB), on top of Monaco's own work; `applyHeadings` also
+runs on every layout change. Fix: send a version or a changed range instead of the full
+text (or ask for the text only when saving), debounce `applyHeadings`, update headings
+for the touched lines only. The sidebar search's `RefreshList` (directory scan and
+`Title()` inside the sort comparator on every keystroke) should reuse a cached list.
+
+### B20 — AppSettings.Save still deletes rnotes.cfg before putting the new one in place — [code]
+
+`AppSettings.cs:119-136` (fallback `File.Delete(path); File.Move(tmp, path)`), same pattern
+in `AppInfo.cs:331` (`RetargetLastNote`)
+
+BUGLIST B7 says the delete-then-move window in the settings file was fixed "with the
+same File.Replace swap used for notes". `NoteStore.Write` got the rename-to-`.bak`
+fallback in B13, but `AppSettings.Save` still falls into delete-then-move whenever
+`File.Replace` throws `IOException`/`PlatformNotSupportedException` — the FAT/exFAT/network
+share case its own comment names. A failure or kill between the two lines leaves no cfg
+at all (window size, font, caret positions, last note gone). Narrow path, so Medium,
+but the B7 entry currently reads as closed. Fix: reuse the `.bak` fallback (or one shared
+swap helper) and correct B7.
+
+## Low
+
+### B21 — Spell checking silently turns itself off in notes over 250 000 characters — [code]
+
+`assets/spell/spell.js:17` (`MAX_TEXT`), `:387` (`text.length > MAX_TEXT` → `clearDecorations(); return`),
+`:579-584` (`"No spelling errors"` once `issues` is empty)
+
+A note over 250 000 chars gets no marks at all, and `F2` then reports "No spelling
+errors" because the scan never ran; README.md:53-61 documents no size limit. Either say
+so in the status bar or document the cap.
+
+### B22 — Enter on the Cancel button in the export-conflict dialog keeps both files — [code]
+
+`ExportConflictForm.cs:146-150`
+
+`ProcessCmdKey` handles Enter before any button does:
+`_overwriteButton.Focused ? Overwrite : KeepBoth`. Tab to Cancel and press Enter and the
+choice is KeepBoth (a numbered copy is written), not Cancel. Map the focused button
+instead.
+
+### B23 — A user-dictionary file without a trailing newline gets its last word fused with the next — [code]
+
+`UserDictionary.cs:75` (`File.AppendAllText(FilePath, word + Environment.NewLine, Utf8NoBom)`)
+
+`Add` appends without checking the file ends in a line break; a hand-edited
+`userdict.txt` whose last line lacks a newline becomes `lastwordnewword` on the next
+"Add to dictionary", and neither word is recognised afterwards. Check the last byte (or
+append the newline first) before appending.
+
+### B24 — Harness defects: welcome.ps1 calls a method that does not exist; default `-Exe` points at the sibling repo — [reproduced]
+
+`tests/welcome.ps1:146` (`[WN]::Activate($h)` — the class has no such static method; the
+script's own `Activate` function is the helper), `tests/run-suite.ps1:2` and every
+harness's `param` (`$Exe = "rNotes/bin/Release/net481/rNotes.exe"`)
+
+The welcome harness aborts at line 146 ("Method invocation failed because [WN] does not
+contain a method named 'Activate'"), costing three assertions in every run. It should be
+`Activate $h`. And in this clone the default `-Exe` names the original
+`rNotes` build folder, not this checkout's `bin\Release\net481\rNotes.exe`, so
+running the suite with no `-Exe` tests another tree's exe.
+
+### B25 — Stale tooltip — [code]
+
+`MainForm.cs:184`: the gear tooltip still reads "Settings (font and size)"; the window
+now also holds Line numbers and Spelling.
+
+## Ruled out (this pass)
+
+- **Line endings rewritten by Monaco**: the bundled page keeps CRLF —
+  `createModel('')` then `setValue('alpha\r\nbeta\r\ngamma')` reports `getEOL()` `\r\n`
+  and returns the CRLF text, so saving after an edit does not convert CRLF notes to LF
+  and C#/JS offsets agree. A note saved during the runs kept its CRLF terminators.
+- **Spell scan cost**: whole-document scan after the 350 ms debounce measured 2.4 ms on
+  2 000 words (18 KB) and 4.9 ms on 10 000 words (93 KB) in the browser. Above
+  250 000 chars it is skipped (B21).
+- **B1/B3/B13 still in place**: `OpenNote` reads before moving `_currentPath` and refuses
+  to switch when the outgoing note cannot be saved; `NoteStore.Write` is still tmp +
+  `File.Replace` with the `.bak` fallback; `EnsureFolder` is still on every access.
+- **Reverse search near the start**: `LastIndexOf(term, start, OrdinalIgnoreCase)` with
+  `start < term.Length` returns -1, no exception (probed in .NET Framework 4.8).
+- **focus-caret / titles / restore / long-name**: those harnesses pass (7 / 31 / 9 / 10)
+  in the runs where the harness can take the foreground.
+- **Exports**: 63 of 63 checks passed in the first run when activation happened to work
+  (HTML/PDF structure, theme, overwrite, keep both, Escape).
+
+## Suggested order of work (second pass)
+
+1. B16 — the only data-loss item; fix first.
+2. B18 and B19 — the two performance items.
+3. B17 — the 999-match search cap.
+4. B20 and B21 — settings swap fallback, spell cap.
+5. B22, B23, B24, B25 — small.
