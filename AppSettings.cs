@@ -16,6 +16,8 @@ namespace rNotes
         public bool Maximized;
         public int SidebarWidth = 190;
         public bool MonacoLineNumbers = true;
+        /// <summary>Seconds of typing silence before the open note is written.</summary>
+        public int AutosaveSeconds = 5;
         public string FontName = "Segoe UI";
         public float FontSize = 11.5f;
         public string LastNote = "";
@@ -61,6 +63,7 @@ namespace rNotes
                         case "maximized": s.Maximized = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
                         case "sidebar": s.SidebarWidth = ParseInt(value, s.SidebarWidth); break;
                         case "linenumbers": s.MonacoLineNumbers = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase); break;
+                        case "autosave": s.AutosaveSeconds = ParseInt(value, s.AutosaveSeconds); break;
                         case "font": if (value.Length > 0) s.FontName = value; break;
                         case "size": s.FontSize = ParseFloat(value, s.FontSize); break;
                         case "last": s.LastNote = value; break;
@@ -79,6 +82,8 @@ namespace rNotes
             if (s.WindowWidth < 680) s.WindowWidth = 680;
             if (s.WindowHeight < 440) s.WindowHeight = 440;
             if (s.SidebarWidth < 140) s.SidebarWidth = 140;
+            // The timer takes milliseconds in an int; an hour is the useful ceiling.
+            if (s.AutosaveSeconds < 1 || s.AutosaveSeconds > 3600) s.AutosaveSeconds = 5;
             if (s.FontSize < 6f || s.FontSize > 72f) s.FontSize = 11.5f;
             return s;
         }
@@ -101,6 +106,7 @@ namespace rNotes
                     "maximized=" + (Maximized ? "1" : "0"),
                     "sidebar=" + SidebarWidth.ToString(CultureInfo.InvariantCulture),
                     "linenumbers=" + (MonacoLineNumbers ? "1" : "0"),
+                    "autosave=" + AutosaveSeconds.ToString(CultureInfo.InvariantCulture),
                     "font=" + FontName,
                     "size=" + FontSize.ToString("0.##", CultureInfo.InvariantCulture),
                     "last=" + LastNote

@@ -25,7 +25,7 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # The exit code is the number of failed assertions across everything that ran.
 
 $order = @(
-  "ui-smoke", "welcome", "hover", "scrollbar", "notes-io", "titles", "restore",
+  "ui-smoke", "autosave", "welcome", "hover", "scrollbar", "notes-io", "titles", "restore",
   "menus", "trim", "close-guard", "zoom-center", "long-name", "exports", "export-speed",
   "find", "replace", "find-many", "monaco", "focus-caret", "switch-race", "font-picker"
 )

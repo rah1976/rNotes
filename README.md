@@ -61,10 +61,11 @@ the left, the editor on the right.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
   quotes, fenced code, bold/italic, inline code and links are coloured. The
   document stays plain text; colours are presentation only.
-- **Autosave**: changes are written 10 seconds after you stop typing, and
-  immediately when you switch notes, press `Ctrl+S` or close the window.
-- **Settings window** behind the gear: pick the font face, the font size and whether
-  the editor shows line numbers. The settings
+- **Autosave**: changes are written 5 seconds after you stop typing, and
+  immediately when you switch notes, press `Ctrl+S` or close the window. The
+  delay is chosen in the settings window: 5, 10, 15, 30 or 60 seconds.
+- **Settings window** behind the gear: pick the font face, the font size, the
+  autosave delay and whether the editor shows line numbers. The settings
   apply immediately and are remembered between runs.
   Monaco keeps the dark palette and word wrap, adds a minimap-free markdown
   view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Ctrl+Shift+F`, `F3`
@@ -208,8 +209,8 @@ The suite has two tiers so a small change does not pay for the whole sweep. The
 default run is the quick tier - `ui-smoke`, `notes-io`, `find`, `replace`,
 `exports`, `close-guard` and `titles`, about three and a half minutes - and
 covers the ordinary note flows. The other harnesses are on demand: `-Full` runs
-all twenty-one (about eight minutes), and `-Only` names any harness or leading
-fragment for the area a change touches (`-Only monaco` after an editor or
+all twenty-two (about eight and a half minutes), and `-Only` names any harness
+or leading fragment for the area a change touches (`-Only monaco` after an editor or
 handshake change, `-Only exports,export-speed` for the exporters, `-Only
 switch-race` for the note-switch handshake). `-List` prints the two tiers.
 
@@ -235,6 +236,7 @@ A single harness still runs on its own:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui-smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/autosave.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/font-picker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/welcome.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/hover.ps1
@@ -259,7 +261,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/switch-race.ps1
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
 filtering, deletion, the empty state, Ctrl+S, search-to-create, window resizing
-and the restored size. `font-picker.ps1` opens the settings window from the gear,
+and the restored size. `autosave.ps1` checks the 5-second default recorded in the
+settings file, picks 10 seconds for Autosave in the settings window and confirms
+`autosave=10` is saved and the list opens on it after a restart, then types and
+checks the note is still unwritten past the old 5-second mark and is saved by the
+10-second one, before returning the choice to 5 seconds. `font-picker.ps1` opens
+the settings window from the gear,
 walks the font family and size lists with the arrow keys, checks that each pick
 reaches the settings file and survives a restart, and that a font name that no
 longer exists falls back to a real family that is recorded in the settings.
@@ -322,6 +329,6 @@ back from the settings file. `switch-race.ps1` types into a 3.4 MB note and clic
 another note row at once: the switch must not mark the new note dirty or let the
 old note's text into it, and the keystroke must be saved with the note it was
 typed in.
-All twenty-one run against a copy of the app (the exe and `rNotes\lib\dlls`, see
+All twenty-two run against a copy of the app (the exe and `rNotes\lib\dlls`, see
 `tests/app.ps1`) and the WebView2 Runtime in `%TEMP%\...` so your own notes are
 never touched.

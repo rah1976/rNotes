@@ -666,8 +666,9 @@ namespace rNotes
                 "  creates a new note when nothing matches\r\n" +
                 "- The + button starts a note, the bin deletes one, and the book button brings\r\n" +
                 "  this guide back if you remove it\r\n" +
-                "- The gear button opens the settings window, where you pick the font and size\r\n" +
-                "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
+                "- The gear button opens the settings window, where you pick the font, size\r\n" +
+                "  and autosave delay\r\n" +
+                "- Changes save five seconds after you stop typing, and immediately on Ctrl+S\r\n" +
                 "- Ctrl+N new note, Ctrl+F find in this note, Ctrl+S save now\r\n" +
                 "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n" +
                 "- The icons above the editor export this note as HTML or PDF into the exports folder\r\n" +

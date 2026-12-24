@@ -11,8 +11,6 @@ namespace rNotes
 {
     internal sealed class MainForm : Form
     {
-        private const int AutosaveMilliseconds = 10000;
-
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
@@ -396,7 +394,8 @@ namespace rNotes
             Controls.Add(_status);
 
             _autosave = new Timer();
-            _autosave.Interval = AutosaveMilliseconds;
+            // Five seconds of silence by default; the settings window changes it.
+            _autosave.Interval = _cfg.AutosaveSeconds * 1000;
             _autosave.Tick += delegate { SaveCurrent(true); };
 
             // Ctrl+wheel can step several sizes in one gesture; write the settings
@@ -1807,14 +1806,15 @@ namespace rNotes
             if (_settingsForm == null)
             {
                 _settingsForm = new SettingsForm(
-                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.AutosaveSeconds);
                 _settingsForm.FontChosen = SetEditorFont;
                 _settingsForm.LineNumbersChosen = SetMonacoLineNumbers;
+                _settingsForm.AutosaveChosen = SetAutosaveSeconds;
             }
             else
             {
                 _settingsForm.SetValues(
-                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.AutosaveSeconds);
             }
 
             if (_settingsForm.Visible)
@@ -1847,6 +1847,28 @@ namespace rNotes
             if (host != null)
             {
                 host.SetLineNumbers(show);
+            }
+        }
+
+        /// <summary>
+        /// Records the autosave delay picked in the settings window and applies it
+        /// at once. A pending autosave keeps its edit and starts its count again
+        /// with the new delay, so the next write waits the time just chosen.
+        /// </summary>
+        private void SetAutosaveSeconds(int seconds)
+        {
+            if (seconds < 1)
+            {
+                return;
+            }
+            _cfg.AutosaveSeconds = seconds;
+            _cfg.Save();
+            bool pending = _autosave.Enabled;
+            _autosave.Stop();
+            _autosave.Interval = _cfg.AutosaveSeconds * 1000;
+            if (pending)
+            {
+                _autosave.Start();
             }
         }
 
@@ -1892,7 +1914,7 @@ namespace rNotes
             if (_settingsForm != null)
             {
                 _settingsForm.SetValues(
-                    _cfg.FontName, size, _cfg.MonacoLineNumbers);
+                    _cfg.FontName, size, _cfg.MonacoLineNumbers, _cfg.AutosaveSeconds);
             }
         }
 

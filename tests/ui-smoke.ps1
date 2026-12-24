@@ -171,11 +171,11 @@ Start-Sleep -Milliseconds 200
 [System.Windows.Forms.SendKeys]::SendWait("Hello autosave")
 Start-Sleep -Milliseconds 600
 $before = if (Test-Path $untitled) { Get-Content -Raw -LiteralPath $untitled } else { "" }
-Assert ($before -notmatch "Hello autosave") "not written before the 10 s idle delay"
+Assert ($before -notmatch "Hello autosave") "not written before the 5 s idle delay"
 # The delay is real; wait for the write rather than sleeping past it.
-Wait-Until { (Get-Content -Raw -LiteralPath $untitled -ErrorAction SilentlyContinue) -match "Hello autosave" } 12000 100 | Out-Null
+Wait-Until { (Get-Content -Raw -LiteralPath $untitled -ErrorAction SilentlyContinue) -match "Hello autosave" } 8000 100 | Out-Null
 $after = Get-Content -Raw -LiteralPath $untitled
-Assert ($after -match "Hello autosave") "autosaved after 10 s idle"
+Assert ($after -match "Hello autosave") "autosaved after 5 s idle"
 Shot $h "02-typed"
 
 # ---------------------------------------------------------------- search filter

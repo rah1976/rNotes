@@ -9,8 +9,9 @@ namespace rNotes
 {
     /// <summary>
     /// The settings window behind the gear button: the font family and size the
-    /// editor draws with. It is built once and hidden when closed, so the font
-    /// list (and the GDI handles behind it) is never rebuilt per opening.
+    /// editor draws with, the autosave delay and the line-number gutter. It is
+    /// built once and hidden when closed, so the font list (and the GDI handles
+    /// behind it) is never rebuilt per opening.
     /// </summary>
     internal sealed class SettingsForm : Form
     {
@@ -20,10 +21,14 @@ namespace rNotes
             18f, 20f, 22f, 24f, 28f, 32f, 36f, 42f, 48f, 60f, 72f
         };
 
+        /// <summary>The autosave delays the window offers, in seconds.</summary>
+        internal static readonly int[] AutosaveChoices = { 5, 10, 15, 30, 60 };
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
         private readonly ChoiceListBox _lineNumberList;
+        private readonly ChoiceListBox _autosaveList;
         private readonly ChoiceListBox _fontList;
         private readonly ChoiceListBox _sizeList;
         private readonly PillButton _closeButton;
@@ -39,7 +44,10 @@ namespace rNotes
         /// <summary>Raised when a Monaco line-number pick changes; applied at once.</summary>
         public Action<bool> LineNumbersChosen { get; set; }
 
-        public SettingsForm(string fontName, float fontSize, bool monacoLineNumbers)
+        /// <summary>Raised when an autosave delay is picked, in seconds; applied at once.</summary>
+        public Action<int> AutosaveChosen { get; set; }
+
+        public SettingsForm(string fontName, float fontSize, bool monacoLineNumbers, int autosaveSeconds)
         {
             _fontName = fontName;
             _fontSize = fontSize;
@@ -73,6 +81,25 @@ namespace rNotes
             _lineNumberList.Items.Add("Off");
             _lineNumberList.TabIndex = 0;
             _lineNumberList.SelectedIndexChanged += OnLineNumberSelected;
+
+            var autosaveLabel = new Label();
+            autosaveLabel.Text = "Autosave";
+            autosaveLabel.AutoSize = true;
+            autosaveLabel.BackColor = Theme.Window;
+            autosaveLabel.ForeColor = Theme.Muted;
+            autosaveLabel.Font = Theme.MenuFont;
+            autosaveLabel.Location = new Point(164, 8);
+
+            _autosaveList = new ChoiceListBox();
+            _autosaveList.AccessibleName = "Autosave delay";
+            _autosaveList.AccessibleRole = AccessibleRole.List;
+            _autosaveList.SetBounds(164, 30, 132, 54);
+            _autosaveList.TabIndex = 1;
+            foreach (int seconds in AutosaveChoices)
+            {
+                _autosaveList.Items.Add(seconds.ToString(CultureInfo.InvariantCulture) + " seconds");
+            }
+            _autosaveList.SelectedIndexChanged += OnAutosaveSelected;
 
             var fontLabel = new Label();
             fontLabel.Text = "Font";
@@ -135,17 +162,19 @@ namespace rNotes
 
             Controls.Add(lineNumberLabel);
             Controls.Add(_lineNumberList);
+            Controls.Add(autosaveLabel);
+            Controls.Add(_autosaveList);
             Controls.Add(fontLabel);
             Controls.Add(_fontList);
             Controls.Add(sizeLabel);
             Controls.Add(_sizeList);
             Controls.Add(_closeButton);
 
-            SetValues(fontName, fontSize, monacoLineNumbers);
+            SetValues(fontName, fontSize, monacoLineNumbers, autosaveSeconds);
         }
 
-        /// <summary>Shows the family, size and line-number choices actually in use.</summary>
-        public void SetValues(string family, float size, bool monacoLineNumbers)
+        /// <summary>Shows the family, size, line-number and autosave choices actually in use.</summary>
+        public void SetValues(string family, float size, bool monacoLineNumbers, int autosaveSeconds)
         {
             _updating = true;
             try
@@ -154,6 +183,10 @@ namespace rNotes
                 _fontSize = size;
 
                 _lineNumberList.SelectedIndex = monacoLineNumbers ? 0 : 1;
+
+                // A hand-edited delay that is not one of the offered choices leaves
+                // the list with no selection instead of showing a value not in use.
+                _autosaveList.SelectedIndex = Array.IndexOf(AutosaveChoices, autosaveSeconds);
 
                 int familyIndex = IndexOf(_fontList, family);
                 if (familyIndex >= 0)
@@ -234,6 +267,19 @@ namespace rNotes
             if (chosen != null)
             {
                 chosen(_lineNumberList.SelectedIndex == 0);
+            }
+        }
+
+        private void OnAutosaveSelected(object sender, EventArgs e)
+        {
+            if (_updating || _autosaveList.SelectedIndex < 0)
+            {
+                return;
+            }
+            Action<int> chosen = AutosaveChosen;
+            if (chosen != null)
+            {
+                chosen(AutosaveChoices[_autosaveList.SelectedIndex]);
             }
         }
 
