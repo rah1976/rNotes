@@ -176,6 +176,23 @@ the status bar all read the same number.
 
 ## Tests
 
+### Check before running
+
+Never run a harness without first reading `..\test_status.txt`. The file
+holds one of four values, and it decides what may be run in this session:
+
+| Value | What may run |
+| --- | --- |
+| `all tests` | Anything: the quick tier, `-Full`, or any single harness. |
+| `only this feature` | Only the harnesses that cover the feature just changed. |
+| `only this feature and related` | Those harnesses plus the ones sharing the same code path or neighbouring area. |
+| `none` | No harness at all; the baseline stays documented, not re-run. |
+
+Read the status file before every test run, including a single harness and
+`-Only`, and run only what it authorises. A missing or unrecognised value is
+treated like `none`: ask rather than assume. The file is outside the repo and
+is not committed with it.
+
 The UI harnesses drive the real executable with mouse and keyboard input and
 write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures). One
 command runs them and times each:
