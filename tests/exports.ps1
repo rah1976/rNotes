@@ -138,7 +138,7 @@ function Start-App {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 $exports = Join-Path $WorkDir "rNotes\exports"
 foreach ($dir in @($notes, $exports)) {
   if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }

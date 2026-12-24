@@ -105,7 +105,7 @@ function Start-App {
 }
 
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 New-Item -ItemType Directory -Path $notes -Force | Out-Null
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 

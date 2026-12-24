@@ -120,7 +120,7 @@ function StatusText($h) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 $cfg = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"

@@ -74,7 +74,7 @@ function StatusText($h) {
 }
 
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 New-Item -ItemType Directory -Path $notes -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)

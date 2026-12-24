@@ -130,7 +130,7 @@ function Start-App($dir) {
 
 # ---------------------------------------------------------------- arrange
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notesDir = Join-Path $WorkDir "rNotes\notes"
+$notesDir = Join-Path $WorkDir "notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
 Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "Note 01`r`n`r`nORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8

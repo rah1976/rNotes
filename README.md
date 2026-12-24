@@ -2,10 +2,10 @@
 
 A small, portable Markdown note taker for Windows (.NET Framework 4.8.1, WinForms).
 
-Notes are plain `.md` files in `rNotes\notes` beside `rNotes.exe`, each named after
-its own first line. Everything the app writes lives in that one `rNotes` folder.
-The window is a dark two-pane layout: the note list and toolbar on
-the left, the editor on the right.
+Notes are plain `.md` files in `notes` beside `rNotes.exe`, each named after its
+own first line. Everything else the app writes or ships lives in the `rNotes`
+folder beside them. The window is a dark two-pane layout: the note list and
+toolbar on the left, the editor on the right.
 
 ## Features
 
@@ -71,15 +71,15 @@ the left, the editor on the right.
   view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Ctrl+Shift+F`, `F3`
   and `Ctrl`+wheel. The caret position in every note is remembered too, so a note
   reopens where you left it, even after a restart.
-- **Monaco is bundled**: the editor page ships inside the exe and is unpacked
-  into `rNotes\lib\editor\` at startup; the WebView2 assemblies and the native
-  loader ship as plain files in `rNotes\lib\dlls\` beside the exe, where the app
-  loads them from, so no network or installer is needed. It runs in the Microsoft
-  Edge WebView2 Runtime; if that runtime is missing, or the WebView2 files are not
-  beside the exe, rNotes says so before opening a note and stops, rather than
-  falling back to a second editor. Monaco headings are bold and grow with their
-  level (H1 to H4); a heading too long to fit at a larger size stays at body size
-  so its wrapping stays exact.
+- **Monaco is bundled**: the editor page and Monaco's files ship as plain files
+  in `rNotes\lib\editor\` and the WebView2 assemblies and native loader in
+  `rNotes\lib\dlls\` beside the exe, laid out by the build, so nothing is
+  unpacked at startup and no network or installer is needed. It runs in the
+  Microsoft Edge WebView2 Runtime; if that runtime is missing, or the WebView2
+  or editor files are not beside the exe, rNotes says so before opening a note
+  and stops, rather than falling back to a second editor. Monaco headings are
+  bold and grow with their level (H1 to H4); a heading too long to fit at a
+  larger size stays at body size so its wrapping stays exact.
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
   wheel down to the previous one; the choice is written to the settings file
   (`rNotes\lib\cfg\rnotes.cfg`) when the wheel stops.
@@ -102,31 +102,35 @@ the one `rNotes` folder beside it:
 ```
 rNotes.exe
 rNotes.exe.config
-rNotes\                 everything the app writes and the files it ships with
-  notes\                your notes as .md files
+notes\                  your notes as .md files
+rNotes\                 everything else the app writes and the files it ships with
   exports\              HTML and PDF exports
   lib\                  everything that is not a note or an export
     cfg\                settings and caret positions
       rnotes.cfg        settings and per-note caret positions (created on first run)
     dlls\               the WebView2 assemblies and native loader (ship with the app)
-    editor\             Monaco, unpacked from the exe at startup
+    editor\             Monaco as plain files (ship with the app)
     webview2\           the WebView2 browser profile, created on first use
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
 `rNotes\lib\cfg\rnotes.cfg` only resets window size, font and caret
-preferences; deleting `rNotes\lib\editor\` and `rNotes\lib\webview2\` only costs
-a re-unpack and a fresh browser profile on the next start. Keep `rNotes\lib\dlls\`
-with the exe: the WebView2 files are not packed into it, and a folder that lost
-them reports the missing file and stops. Monaco needs the Edge WebView2 Runtime;
-if the runtime is missing, install the Evergreen WebView2 Runtime from Microsoft
-(it is present on Windows 11 by default) before starting rNotes.
+preferences; deleting `rNotes\lib\webview2\` only costs a fresh browser profile
+on the next start. Keep `rNotes\lib\dlls\` and `rNotes\lib\editor\` with the
+exe: they are part of the app, nothing is unpacked from it, and a folder that
+lost one of those files reports the missing file and stops. Monaco needs the
+Edge WebView2 Runtime; if the runtime is missing, install the Evergreen WebView2
+Runtime from Microsoft (it is present on Windows 11 by default) before starting
+rNotes.
 
-Folders from older layouts (`notes\`, `exports\`, `editor\`, `webview2\` and the
-WebView2 DLLs beside the exe, and the previous `rNotes\notes`, `rNotes\dlls`,
-`rNotes\editor` and `rNotes\webview2`) are moved into the current places on the
-first start, including the settings file, so upgrading keeps the notes and the
-last-open note.
+Folders from older layouts (`exports\`, `editor\`, `webview2\` and the WebView2
+DLLs beside the exe, notes kept in `rNotes\notes`, the previous `rNotes\dlls`
+and `rNotes\editor`, and the `rnotes.cfg` beside the exe) are brought into the
+current places on the first start: notes move out to `notes\` beside the exe,
+exports and settings into `rNotes\`, and an old editor cache is dropped because
+the editor ships as files now. The last-open note and the caret positions in the
+settings file follow a moved notes folder, so upgrading keeps the notes and
+where you were.
 
 If the `notes` folder
 is removed while the app is running it is recreated on the next note; saves go
@@ -164,12 +168,16 @@ Visual Studio is not).
 dotnet build rNotes.sln -c Release
 ```
 
-The build restores `Microsoft.Web.WebView2`, embeds the Monaco zip and page in
-the exe, and puts the WebView2 assemblies and native loader as plain files in
-`rNotes\lib\dlls\` beside it; the executable lands in `bin\Release\net481\` with
-nothing else beside it. The build is x64 so the WebView2 loader matches the
-64-bit browser runtime. Copy the whole folder, not just `rNotes.exe`: it carries
-`rNotes\lib\dlls\`, which the app needs to start.
+The build restores `Microsoft.Web.WebView2` and lays the portable folder out in
+`bin\Release\net481\`: `rNotes.exe` and `rNotes.exe.config` beside
+`rNotes\lib\dlls\` (the WebView2 assemblies and native loader) and
+`rNotes\lib\editor\` (Monaco, unpacked at build time from `assets\monaco.zip`
+plus `assets\monaco-index.html`). Every file is there before the app starts;
+nothing is packed into the exe or unpacked at runtime, and no `.pdb` is
+produced. The build clears runtime state an earlier run left behind (notes,
+exports, settings and the browser profile), so the folder is the folder that
+ships: copy all of it, not just `rNotes.exe`. The build is x64 so the WebView2
+loader matches the 64-bit browser runtime.
 
 The build number increments on every compile (`buildnumber.txt`), so the version
 runs `1.1.z` where `z` counts builds; the assembly version, the file version and
@@ -209,7 +217,7 @@ The suite has two tiers so a small change does not pay for the whole sweep. The
 default run is the quick tier - `ui-smoke`, `notes-io`, `find`, `replace`,
 `exports`, `close-guard` and `titles`, about three and a half minutes - and
 covers the ordinary note flows. The other harnesses are on demand: `-Full` runs
-all twenty-two (about eight and a half minutes), and `-Only` names any harness
+all twenty-three (about nine minutes), and `-Only` names any harness
 or leading fragment for the area a change touches (`-Only monaco` after an editor or
 handshake change, `-Only exports,export-speed` for the exporters, `-Only
 switch-race` for the note-switch handshake). `-List` prints the two tiers.
@@ -244,6 +252,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/scrollbar.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/notes-io.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/titles.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/restore.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/layout.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/menus.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/trim.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/close-guard.ps1
@@ -286,7 +295,13 @@ autosave and Ctrl+S move the note, a taken name becomes `Name 2.md` without touc
 the other note, an empty first line and a heading mark are handled, and switching
 notes saves the outgoing note under its new name. `restore.ps1` checks that the last
 note reopens, and that a deleted note or a `last=` path outside the notes folder
-falls back to the first note. `menus.ps1` opens and closes the settings window
+falls back to the first note. `layout.ps1` checks the release layout: a fresh copy
+seeds `notes\` beside the exe, creates nothing under `rNotes\notes`, and leaves
+`rNotes\lib\editor` byte-for-byte untouched (nothing is extracted at startup); a
+folder in the previous layout has its notes brought out of `rNotes\notes` and
+merged with those beside the exe, its old editor caches and extraction marker
+dropped, and `last=` and the caret positions in the settings file moved to the new
+notes folder. `menus.ps1` opens and closes the settings window
 twelve times and measures the process's GDI and USER counts, so a window that is
 built anew and never released shows up as growth. `trim.ps1` checks that a
 startup scan strips blank lines and indentation before every note's first line,
@@ -317,18 +332,20 @@ replace box X clearing only the replacement, the find box X clearing only the
 search, and Escape clearing both. `find-many.ps1` puts 1 200 matches in a note and
 checks that the count is complete and that Shift+Enter from the first match jumps
 to the last one, past Monaco's 999-match default limit. `monaco.ps1` starts the app,
-checks that the WebView2 files ship in `rNotes\lib\dlls`, proves the WebView2
+checks that the WebView2 files ship in `rNotes\lib\dlls` and the Monaco files in
+`rNotes\lib\editor`, proves the WebView2
 window is alive, types and saves with `Ctrl+S` and autosave, searches inside the
 note, hides and shows the line numbers from the settings window (checking the
 gutter shift and the restart handshake), restarts, saves on a note switch and on
-close, and proves a folder holding only the exe (or missing the WebView2 loader)
-reports the missing file and stops before showing a note. `focus-caret.ps1` clicks
+close, and proves a folder holding only the exe (or missing the WebView2 loader
+or the editor page) reports the missing file and stops before showing a note.
+`focus-caret.ps1` clicks
 between notes and types without touching the editor first, checks that the caret
 stays where it was left in each note, and restarts to prove those positions come
 back from the settings file. `switch-race.ps1` types into a 3.4 MB note and clicks
 another note row at once: the switch must not mark the new note dirty or let the
 old note's text into it, and the keystroke must be saved with the note it was
 typed in.
-All twenty-two run against a copy of the app (the exe and `rNotes\lib\dlls`, see
-`tests/app.ps1`) and the WebView2 Runtime in `%TEMP%\...` so your own notes are
-never touched.
+All twenty-three run against a copy of the app (the exe, `rNotes\lib\dlls` and
+`rNotes\lib\editor`, see `tests/app.ps1`) and the WebView2 Runtime in
+`%TEMP%\...` so your own notes are never touched.

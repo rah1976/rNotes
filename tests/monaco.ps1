@@ -8,7 +8,7 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # WebView2 editor, saves with Ctrl+S and autosave, searches inside the note,
 # hides and shows the line-number gutter from the settings window, restarts,
 # and finally proves the app stops with a clear error when the WebView2 files
-# it ships with are missing.
+# or the editor files it ships with are missing.
 
 $ErrorActionPreference = "Stop"
 
@@ -249,7 +249,7 @@ function Prepare-Folder($dir, $copyRuntime) {
     Get-ChildItem -Path $exeDir | ForEach-Object {
       Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
     }
-    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
+    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
       $p = Join-Path $dir $junk
       if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
@@ -261,7 +261,7 @@ function Prepare-Folder($dir, $copyRuntime) {
 
 # ---------------------------------------------------------------- main run
 Prepare-Folder $WorkDir $true
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 New-Item -ItemType Directory -Path $notes | Out-Null
 $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -281,6 +281,9 @@ Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the WebView2 browser window is v
 Assert ([MN]::IsWindowVisible($h)) "the main window is shown"
 Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the WebView2 assemblies ship in rNotes\lib\dlls"
 Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the native WebView2 loader ships in rNotes\lib\dlls"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\editor\index.html")) "the Monaco page ships in rNotes\lib\editor"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\editor\vs\loader.js")) "the Monaco loader ships in rNotes\lib\editor"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\editor\vs\editor\editor.main.js")) "the Monaco editor bundle ships in rNotes\lib\editor"
 $status = StatusText $h
 Assert ($status -match "2 notes") ("the status bar reports both notes ('" + $status + "')")
 Shot $h (Join-Path $WorkDir "shots/01-monaco-start.png") $true
@@ -422,8 +425,8 @@ Assert ((Get-Content -LiteralPath $betaPath -Raw).Contains("close-save")) "closi
 $onlyDir = Join-Path $WorkDir "no-dlls"
 Prepare-Folder $onlyDir $false
 Remove-Item (Join-Path $onlyDir "rNotes\lib\dlls") -Recurse -Force
-New-Item -ItemType Directory -Path (Join-Path $onlyDir "rNotes\notes") | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes/notes/Alpha.md"),
+New-Item -ItemType Directory -Path (Join-Path $onlyDir "notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $onlyDir "notes\Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 [System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg"),
   "font=Segoe UI`r`nsize=11.5`r`n", $utf8)
@@ -446,8 +449,8 @@ if (-not $p.HasExited) {
 $partialDir = Join-Path $WorkDir "partial-dlls"
 Prepare-Folder $partialDir $false
 Remove-Item (Join-Path $partialDir "rNotes\lib\dlls\WebView2Loader.dll") -Force
-New-Item -ItemType Directory -Path (Join-Path $partialDir "rNotes\notes") | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $partialDir "rNotes/notes/Alpha.md"),
+New-Item -ItemType Directory -Path (Join-Path $partialDir "notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $partialDir "notes\Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 $p = Start-Process -FilePath (Join-Path $partialDir "rNotes.exe") -PassThru
 $deadline = (Get-Date).AddSeconds(15)
@@ -463,6 +466,29 @@ if (-not $p.HasExited) {
   if (-not $p.WaitForExit(5000)) { $p.Kill() }
 }
 Assert (Test-Path (Join-Path $partialDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the WebView2 files that are there are left in place"
+
+# ---------------------------------------------------------------- missing editor files
+# The editor ships as plain files in rNotes\lib\editor, not inside the exe. With
+# the page gone the app reports the missing file and stops before opening a note.
+$noEditorDir = Join-Path $WorkDir "no-editor"
+Prepare-Folder $noEditorDir $false
+Remove-Item (Join-Path $noEditorDir "rNotes\lib\editor\index.html") -Force
+New-Item -ItemType Directory -Path (Join-Path $noEditorDir "notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $noEditorDir "notes\Alpha.md"),
+  "Alpha`r`n`r`nbody alpha`r`n", $utf8)
+$p = Start-Process -FilePath (Join-Path $noEditorDir "rNotes.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline) {
+  $p.Refresh()
+  if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }
+  Start-Sleep -Milliseconds 150
+}
+Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a missing editor page reports an error ('" + $p.MainWindowTitle + "')")
+Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the editor page is missing"
+if (-not $p.HasExited) {
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
+}
 
 Write-Output ("failures=" + $script:fails)
 exit $script:fails

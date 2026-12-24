@@ -131,7 +131,7 @@ function Cfg($pairs) {
 
 # ---------------------------------------------------------------- arrange
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 $elsewhere = Join-Path $WorkDir "elsewhere"
 foreach ($dir in @($notes, $elsewhere)) {
   if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }

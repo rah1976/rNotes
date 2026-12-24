@@ -172,7 +172,7 @@ function Stop-App($p) {
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
-$notes = Join-Path $WorkDir "rNotes\notes"
+$notes = Join-Path $WorkDir "notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 Set-Content -LiteralPath (Join-Path $notes "Alpha.md") -Value "Alpha`r`n=====`r`n`r`nbody alpha`r`n" -Encoding UTF8

@@ -216,7 +216,7 @@ namespace rNotes
             _side.Controls.Add(_toolbar);
 
             // ---- editor --------------------------------------------------
-            // Monaco is the editor. The WebView2 files were checked and unpacked
+            // Monaco is the editor. The WebView2 and editor files were checked
             // by Program before this form was built.
             _monacoControl = new MonacoEditorHost();
             _monacoControl.AccessibleName = "Note editor";
@@ -589,8 +589,8 @@ namespace rNotes
         }
 
         /// <summary>
-        /// Starts the one editor once. Program has already unpacked and checked the
-        /// WebView2 files, so the page loads without touching the build folder.
+        /// Starts the one editor once. Program has already checked the WebView2
+        /// and editor files, so the page loads without touching the build folder.
         /// </summary>
         private void StartEditor()
         {

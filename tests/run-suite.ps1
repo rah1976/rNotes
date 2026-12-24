@@ -26,7 +26,7 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 
 $order = @(
   "ui-smoke", "autosave", "welcome", "hover", "scrollbar", "notes-io", "titles", "restore",
-  "menus", "trim", "close-guard", "zoom-center", "long-name", "exports", "export-speed",
+  "layout", "menus", "trim", "close-guard", "zoom-center", "long-name", "exports", "export-speed",
   "find", "replace", "find-many", "monaco", "focus-caret", "switch-race", "font-picker"
 )
 

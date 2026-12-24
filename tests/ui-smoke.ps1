@@ -138,7 +138,7 @@ function Stop-App($p) {
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
-$notesDir = Join-Path $WorkDir "rNotes\notes"
+$notesDir = Join-Path $WorkDir "notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir

@@ -47,6 +47,20 @@ namespace rNotes
                 return;
             }
 
+            // The Monaco page and its files ship in rNotes\lib\editor as plain files,
+            // laid out by the build. A folder that lost them is reported once, up
+            // front, like the WebView2 files.
+            string editorError;
+            if (!MonacoAssets.EnsureInstalled(out editorError))
+            {
+                MessageBox.Show(
+                    "rNotes could not find its editor files." + Environment.NewLine + Environment.NewLine
+                    + editorError + Environment.NewLine + Environment.NewLine
+                    + "Keep the rNotes folder (its lib\\editor holds the editor) beside rNotes.exe, then start rNotes again.",
+                    "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             Application.Run(new MainForm());
         }
 

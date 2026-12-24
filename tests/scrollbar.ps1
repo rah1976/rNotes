@@ -112,7 +112,7 @@ function Assert($cond, $msg) {
 }
 
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
-$notesDir = Join-Path $WorkDir "rNotes\notes"
+$notesDir = Join-Path $WorkDir "notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 New-Item -ItemType Directory -Path $notesDir | Out-Null
 foreach ($line in 1..$Notes) {

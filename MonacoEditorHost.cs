@@ -122,13 +122,6 @@ namespace rNotes
             Line = 1;
             Column = 1;
 
-            string error;
-            if (!MonacoAssets.EnsureExtracted(out error))
-            {
-                ReportFailure(error);
-                return;
-            }
-
             try
             {
                 await _web.EnsureCoreWebView2Async();
