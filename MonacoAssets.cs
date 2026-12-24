@@ -13,17 +13,10 @@ namespace rNotes
     /// </summary>
     internal static class MonacoAssets
     {
-        public const string Version = "monaco-0.58.0-5";
+        public const string Version = "monaco-0.58.0-6";
 
         private const string ZipResource = "rNotes.monaco.zip";
         private const string HtmlResource = "rNotes.monaco.html";
-
-        // The spell checker rides along with the editor: the engine, the
-        // dictionary and the frequency list it ranks suggestions with.
-        private static readonly string[] SpellFiles =
-        {
-            "nspell.js", "spell.js", "en_US.aff", "en_US.dic", "freq.txt", "LICENSE.txt"
-        };
 
         public static string Folder
         {
@@ -39,8 +32,7 @@ namespace rNotes
             {
                 if (File.Exists(marker) &&
                     string.Equals(File.ReadAllText(marker).Trim(), Version, StringComparison.Ordinal) &&
-                    File.Exists(Path.Combine(folder, "index.html")) &&
-                    File.Exists(Path.Combine(folder, "spell", "en_US.dic")))
+                    File.Exists(Path.Combine(folder, "index.html")))
                 {
                     return true;
                 }
@@ -109,25 +101,6 @@ namespace rNotes
                     using (FileStream destination = File.Create(Path.Combine(temp, "index.html")))
                     {
                         html.CopyTo(destination);
-                    }
-                }
-
-                string spellFolder = Path.Combine(temp, "spell");
-                Directory.CreateDirectory(spellFolder);
-                foreach (string name in SpellFiles)
-                {
-                    using (Stream resource = typeof(MonacoAssets).Assembly
-                        .GetManifestResourceStream("rNotes.spell." + name))
-                    {
-                        if (resource == null)
-                        {
-                            error = "the bundled spelling files are missing";
-                            return false;
-                        }
-                        using (FileStream destination = File.Create(Path.Combine(spellFolder, name)))
-                        {
-                            resource.CopyTo(destination);
-                        }
                     }
                 }
 

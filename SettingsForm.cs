@@ -24,7 +24,6 @@ namespace rNotes
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
         private readonly ChoiceListBox _lineNumberList;
-        private readonly ChoiceListBox _spellList;
         private readonly ChoiceListBox _fontList;
         private readonly ChoiceListBox _sizeList;
         private readonly PillButton _closeButton;
@@ -37,13 +36,10 @@ namespace rNotes
         /// <summary>Raised when a font pick is made. The values are applied live.</summary>
         public Action<string, float> FontChosen { get; set; }
 
-        /// <summary>Raised when the Monaco line-number pick changes; applied at once.</summary>
+        /// <summary>Raised when a Monaco line-number pick changes; applied at once.</summary>
         public Action<bool> LineNumbersChosen { get; set; }
 
-        /// <summary>Raised when the spell-check pick changes; applied at once.</summary>
-        public Action<bool> SpellingChosen { get; set; }
-
-        public SettingsForm(string fontName, float fontSize, bool monacoLineNumbers, bool spellCheck)
+        public SettingsForm(string fontName, float fontSize, bool monacoLineNumbers)
         {
             _fontName = fontName;
             _fontSize = fontSize;
@@ -77,23 +73,6 @@ namespace rNotes
             _lineNumberList.Items.Add("Off");
             _lineNumberList.TabIndex = 0;
             _lineNumberList.SelectedIndexChanged += OnLineNumberSelected;
-
-            var spellLabel = new Label();
-            spellLabel.Text = "Spelling";
-            spellLabel.AutoSize = true;
-            spellLabel.BackColor = Theme.Window;
-            spellLabel.ForeColor = Theme.Muted;
-            spellLabel.Font = Theme.MenuFont;
-            spellLabel.Location = new Point(180, 8);
-
-            _spellList = new ChoiceListBox();
-            _spellList.AccessibleName = "Spelling";
-            _spellList.AccessibleRole = AccessibleRole.List;
-            _spellList.SetBounds(180, 30, 132, 54);
-            _spellList.Items.Add("On");
-            _spellList.Items.Add("Off");
-            _spellList.TabIndex = 1;
-            _spellList.SelectedIndexChanged += OnSpellSelected;
 
             var fontLabel = new Label();
             fontLabel.Text = "Font";
@@ -156,19 +135,17 @@ namespace rNotes
 
             Controls.Add(lineNumberLabel);
             Controls.Add(_lineNumberList);
-            Controls.Add(spellLabel);
-            Controls.Add(_spellList);
             Controls.Add(fontLabel);
             Controls.Add(_fontList);
             Controls.Add(sizeLabel);
             Controls.Add(_sizeList);
             Controls.Add(_closeButton);
 
-            SetValues(fontName, fontSize, monacoLineNumbers, spellCheck);
+            SetValues(fontName, fontSize, monacoLineNumbers);
         }
 
-        /// <summary>Shows the family, size, line-number and spelling choices actually in use.</summary>
-        public void SetValues(string family, float size, bool monacoLineNumbers, bool spellCheck)
+        /// <summary>Shows the family, size and line-number choices actually in use.</summary>
+        public void SetValues(string family, float size, bool monacoLineNumbers)
         {
             _updating = true;
             try
@@ -177,7 +154,6 @@ namespace rNotes
                 _fontSize = size;
 
                 _lineNumberList.SelectedIndex = monacoLineNumbers ? 0 : 1;
-                _spellList.SelectedIndex = spellCheck ? 0 : 1;
 
                 int familyIndex = IndexOf(_fontList, family);
                 if (familyIndex >= 0)
@@ -258,19 +234,6 @@ namespace rNotes
             if (chosen != null)
             {
                 chosen(_lineNumberList.SelectedIndex == 0);
-            }
-        }
-
-        private void OnSpellSelected(object sender, EventArgs e)
-        {
-            if (_updating || _spellList.SelectedIndex < 0)
-            {
-                return;
-            }
-            Action<bool> chosen = SpellingChosen;
-            if (chosen != null)
-            {
-                chosen(_spellList.SelectedIndex == 0);
             }
         }
 

@@ -457,17 +457,16 @@ namespace rNotes
                     current = "";
                 }
 
+                // A word wider than the line is split by measuring character by
+                // character (one cached width per character) instead of re-measuring
+                // every shorter prefix of the whole rest.
                 string rest = word;
-                while (rest.Length > 0 && measurer.Width(rest, family, size, style) > maxWidth)
+                while (rest.Length > 0)
                 {
-                    int fit = rest.Length - 1;
-                    while (fit > 0 && measurer.Width(rest.Substring(0, fit), family, size, style) > maxWidth)
+                    int fit = FitCount(rest, 0, measurer, family, size, style, maxWidth);
+                    if (fit >= rest.Length)
                     {
-                        fit--;
-                    }
-                    if (fit <= 0)
-                    {
-                        fit = 1;
+                        break;
                     }
                     result.Add(rest.Substring(0, fit));
                     rest = rest.Substring(fit);
@@ -485,6 +484,28 @@ namespace rNotes
             return result;
         }
 
+        /// <summary>
+        /// How many characters from <paramref name="start"/> fit in maxWidth, at
+        /// least one. Widths of single characters are cached, so a long unbroken
+        /// token costs one measure per distinct character, not one per candidate.
+        /// </summary>
+        private static int FitCount(string text, int start, TextMeasurer measurer,
+            string family, double size, FontStyle style, double maxWidth)
+        {
+            double width = 0;
+            int i = start;
+            for (; i < text.Length; i++)
+            {
+                double charWidth = measurer.CharWidth(text[i], family, size, style);
+                if (i > start && width + charWidth > maxWidth)
+                {
+                    break;
+                }
+                width += charWidth;
+            }
+            return Math.Max(1, i - start);
+        }
+
         private static List<string> WrapCode(string line, TextMeasurer measurer,
             string family, double size, FontStyle style, double maxWidth)
         {
@@ -498,15 +519,7 @@ namespace rNotes
             string rest = line;
             while (rest.Length > 0)
             {
-                int fit = rest.Length;
-                while (fit > 0 && measurer.Width(rest.Substring(0, fit), family, size, style) > maxWidth)
-                {
-                    fit--;
-                }
-                if (fit <= 0)
-                {
-                    fit = 1;
-                }
+                int fit = FitCount(rest, 0, measurer, family, size, style, maxWidth);
                 result.Add(rest.Substring(0, fit));
                 rest = rest.Substring(fit);
             }
@@ -781,6 +794,7 @@ namespace rNotes
             private readonly Bitmap _bitmap;
             private readonly Graphics _graphics;
             private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
+            private readonly Dictionary<string, double> _charWidths = new Dictionary<string, double>();
 
             public TextMeasurer()
             {
@@ -797,6 +811,20 @@ namespace rNotes
                 }
                 Font font = GetFont(family, size, style);
                 return _graphics.MeasureString(text, font, PointF.Empty, StringFormat.GenericTypographic).Width;
+            }
+
+            /// <summary>The width of one character, measured once per character and font.</summary>
+            public double CharWidth(char c, string family, double size, FontStyle style)
+            {
+                string key = family + "|" + style + "|" + size.ToString("0.###", CultureInfo.InvariantCulture) + "|" + (int)c;
+                double width;
+                if (!_charWidths.TryGetValue(key, out width))
+                {
+                    Font font = GetFont(family, size, style);
+                    width = _graphics.MeasureString(c.ToString(), font, PointF.Empty, StringFormat.GenericTypographic).Width;
+                    _charWidths[key] = width;
+                }
+                return width;
             }
 
             private Font GetFont(string family, double size, FontStyle style)

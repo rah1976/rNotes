@@ -62,6 +62,21 @@ namespace rNotes
         private string _message = "";
         private string _renameWarning;
 
+        // A note switch, save or close that is waiting for the page's text reply.
+        private string _pendingOpenPath;
+        private int _openTextRequest;
+        private bool _saveAfterText;
+        private bool _saveReport;
+        private bool _closeAfterText;
+        private bool _closeFlushed;
+
+        // What the next completed note switch should do at its end: a new or
+        // reloaded welcome note puts the caret at the end/start and leaves its own
+        // status message, which the asynchronous switch would otherwise wipe.
+        private bool _openAtEnd;
+        private bool _openAtStart;
+        private string _openMessage;
+
         public MainForm()
         {
             _cfg = AppSettings.Load();
@@ -181,7 +196,7 @@ namespace rNotes
             _tips.SetToolTip(_btnSearch, "Search notes (Ctrl+F)");
             _tips.SetToolTip(_btnDelete, "Delete note");
             _tips.SetToolTip(_btnWelcome, "Open the welcome note (asks before replacing it)");
-            _tips.SetToolTip(_btnSettings, "Settings (font and size)");
+            _tips.SetToolTip(_btnSettings, "Settings (font, size, line numbers)");
 
             _toolbar.Controls.Add(_btnNew);
             _toolbar.Controls.Add(_btnSearch);
@@ -434,7 +449,7 @@ namespace rNotes
             host.FindNextRequested += delegate { FindNextShortcut(); };
             host.FontZoomRequested += OnEditorFontZoom;
             host.Failed += OnMonacoFailed;
-            host.Notice += delegate(string text) { SetMessage(text); };
+            host.TextReplied += OnMonacoTextReplied;
         }
 
         /// <summary>
@@ -451,18 +466,22 @@ namespace rNotes
             _monacoStarted = true;
             host.SetFont(_cfg.FontName, _cfg.FontSize);
             host.SetLineNumbers(_cfg.MonacoLineNumbers);
-            host.SetSpellCheck(_cfg.SpellCheck);
             host.Start();
         }
 
         private void OnMonacoTextChanged()
         {
             MonacoEditorHost host = MonacoHost();
-            if (host != null)
-            {
-                _monacoText = host.DocumentText;
-            }
+            string text = host != null ? host.DocumentText : _monacoText;
+            bool same = string.Equals(text, _monacoText, StringComparison.Ordinal);
+            _monacoText = text;
             if (_loading || _currentPath == null)
+            {
+                return;
+            }
+            // A coalesced change can arrive after the text was already saved from
+            // a text reply; identical text with nothing pending is not a new edit.
+            if (same && !_dirty)
             {
                 return;
             }
@@ -489,11 +508,106 @@ namespace rNotes
             {
                 return;
             }
+            RequestSave(true);
+        }
+
+        /// <summary>
+        /// Takes the page's own text before saving. The cached copy can be a
+        /// coalesced change behind, and a note switch or close can arrive before the
+        /// page's last change message, so save points ask the page (messages are
+        /// ordered, so the reply is the editor's current text).
+        /// </summary>
+        private void RequestSave(bool report)
+        {
+            MonacoEditorHost host = MonacoHost();
+            if (host != null && host.IsReady)
+            {
+                _saveAfterText = true;
+                _saveReport = report;
+                int request = host.RequestText();
+                if (request != 0)
+                {
+                    return;
+                }
+                _saveAfterText = false;
+            }
+            SaveFromCache(report);
+        }
+
+        private void SaveFromCache(bool report)
+        {
             if (!_dirty)
             {
-                SetMessage("No changes to save");
+                if (report)
+                {
+                    SetMessage("No changes to save");
+                }
+                SaveCurrent(false);
+                return;
             }
-            SaveCurrent(true);
+            SaveCurrent(report);
+        }
+
+        /// <summary>The page's reply to <see cref="MonacoEditorHost.RequestText"/>.</summary>
+        private void OnMonacoTextReplied(string text)
+        {
+            string openPath = _pendingOpenPath;
+            bool save = _saveAfterText;
+            bool report = _saveReport;
+            bool close = _closeAfterText;
+            _pendingOpenPath = null;
+            _openTextRequest = 0;
+            _saveAfterText = false;
+            _saveReport = false;
+            _closeAfterText = false;
+
+            ApplyFreshText(text);
+
+            if (openPath != null)
+            {
+                if (!OpenNoteNow(openPath))
+                {
+                    // The editor still holds the previous note; point the list back at it.
+                    int previous = IndexOfPath(_currentPath);
+                    if (previous >= 0)
+                    {
+                        _loading = true;
+                        try
+                        {
+                            _list.SelectedIndex = previous;
+                        }
+                        finally
+                        {
+                            _loading = false;
+                        }
+                    }
+                }
+                return;
+            }
+            if (close)
+            {
+                _closeFlushed = true;
+                Close();
+                return;
+            }
+            if (save)
+            {
+                SaveFromCache(report);
+            }
+        }
+
+        /// <summary>Accepts the page's text as the open note's current text.</summary>
+        private void ApplyFreshText(string text)
+        {
+            if (text == null || string.Equals(text, _monacoText, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _monacoText = text;
+            if (!_loading && _currentPath != null)
+            {
+                _dirty = true;
+            }
         }
 
         /// <summary>
@@ -877,6 +991,38 @@ namespace rNotes
                 return true;
             }
 
+            // The page's own text is the truth for the outgoing note: ask for it
+            // before switching so nothing typed just before the click is left out
+            // of the save, and no older change message can land in the note that
+            // opens next (the switch continues in OnMonacoTextReplied).
+            MonacoEditorHost host = MonacoHost();
+            if (host != null && host.IsReady)
+            {
+                _pendingOpenPath = path;
+                _openTextRequest = host.RequestText();
+                if (_openTextRequest != 0)
+                {
+                    return true;
+                }
+                _pendingOpenPath = null;
+            }
+            return OpenNoteNow(path);
+        }
+
+        private bool OpenNoteNow(string path)
+        {
+            bool atEnd = _openAtEnd;
+            bool atStart = _openAtStart;
+            string message = _openMessage;
+            _openAtEnd = false;
+            _openAtStart = false;
+            _openMessage = null;
+
+            if (path == null || string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
             RememberCaret();
             string outgoing = _currentPath;
             _renameWarning = null;
@@ -949,7 +1095,15 @@ namespace rNotes
             {
                 RefreshList(_search.Query, _currentPath);
             }
-            SetMessage(_renameWarning ?? "");
+            if (atEnd)
+            {
+                FocusEditorEnd();
+            }
+            else if (atStart)
+            {
+                FocusEditorStart();
+            }
+            SetMessage(message ?? _renameWarning ?? "");
             UpdateCountReadout();
             return true;
         }
@@ -1000,12 +1154,12 @@ namespace rNotes
             }
 
             _search.Clear();
+            _openAtEnd = true;
+            _openMessage = "Created " + NoteStore.Title(path);
             RefreshList(null, path);
             _list.SelectedIndex = IndexOfPath(path);
             _list.Focus();
             OpenNote(path);
-            FocusEditorEnd();
-            SetMessage("Created " + NoteStore.Title(path));
         }
 
         private void DeleteNote()
@@ -1073,6 +1227,7 @@ namespace rNotes
                 Text = "rNotes";
                 ShowEmptyState(true);
                 RefreshWordCount();
+                _openMessage = "Deleted " + item.Title;
             }
 
             RefreshList(_search.Query, _currentPath);
@@ -1225,7 +1380,10 @@ namespace rNotes
             }
             else
             {
+                _openAtStart = true;
+                _openMessage = reloaded ? "Welcome note reloaded" : "Welcome note created";
                 OpenNote(path);
+                return;
             }
 
             FocusEditorStart();
@@ -1267,11 +1425,11 @@ namespace rNotes
                 return;
             }
             _search.Clear();
+            _openAtEnd = true;
+            _openMessage = "Created " + NoteStore.Title(path);
             RefreshList(null, path);
             _list.SelectedIndex = IndexOfPath(path);
             OpenNote(path);
-            FocusEditorEnd();
-            SetMessage("Created " + NoteStore.Title(path));
         }
 
         // ------------------------------------------------------------- saving
@@ -1415,6 +1573,27 @@ namespace rNotes
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            // Take the editor's own text before the final save: a keystroke may
+            // still be sitting in the page, or in a coalesced change on its way.
+            bool flushed = _closeFlushed;
+            _closeFlushed = false;
+            if (!flushed && !_closing &&
+                e.CloseReason != CloseReason.WindowsShutDown &&
+                e.CloseReason != CloseReason.ApplicationExitCall)
+            {
+                MonacoEditorHost host = MonacoHost();
+                if (host != null && host.IsReady)
+                {
+                    _closeAfterText = true;
+                    if (host.RequestText() != 0)
+                    {
+                        e.Cancel = true;
+                        return;
+                    }
+                    _closeAfterText = false;
+                }
+            }
+
             if (!SaveCurrent(false, false))
             {
                 DialogResult answer = MessageBox.Show(this,
@@ -1464,15 +1643,14 @@ namespace rNotes
             if (_settingsForm == null)
             {
                 _settingsForm = new SettingsForm(
-                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
                 _settingsForm.FontChosen = SetEditorFont;
                 _settingsForm.LineNumbersChosen = SetMonacoLineNumbers;
-                _settingsForm.SpellingChosen = SetSpellCheck;
             }
             else
             {
                 _settingsForm.SetValues(
-                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
+                    _cfg.FontName, _cfg.FontSize, _cfg.MonacoLineNumbers);
             }
 
             if (_settingsForm.Visible)
@@ -1506,19 +1684,6 @@ namespace rNotes
             {
                 host.SetLineNumbers(show);
             }
-        }
-
-        /// <summary>Shows or hides the editor's spelling marks and records the pick.</summary>
-        private void SetSpellCheck(bool on)
-        {
-            _cfg.SpellCheck = on;
-            _cfg.Save();
-            MonacoEditorHost host = MonacoHost();
-            if (host != null)
-            {
-                host.SetSpellCheck(on);
-            }
-            SetMessage(on ? "Spell checking on" : "Spell checking off");
         }
 
         /// <summary>
@@ -1563,7 +1728,7 @@ namespace rNotes
             if (_settingsForm != null)
             {
                 _settingsForm.SetValues(
-                    _cfg.FontName, size, _cfg.MonacoLineNumbers, _cfg.SpellCheck);
+                    _cfg.FontName, size, _cfg.MonacoLineNumbers);
             }
         }
 
@@ -1947,11 +2112,7 @@ namespace rNotes
             }
             else if (e.Control && e.KeyCode == Keys.S)
             {
-                if (!_dirty)
-                {
-                    SetMessage("No changes to save");
-                }
-                SaveCurrent(true);
+                RequestSave(true);
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }

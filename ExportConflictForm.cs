@@ -145,7 +145,18 @@ namespace rNotes
             }
             if (keyData == Keys.Enter)
             {
-                Choose(_overwriteButton.Focused ? ExportOverwriteChoice.Overwrite : ExportOverwriteChoice.KeepBoth);
+                if (_overwriteButton.Focused)
+                {
+                    Choose(ExportOverwriteChoice.Overwrite);
+                }
+                else if (_cancelButton.Focused)
+                {
+                    Choose(ExportOverwriteChoice.Cancel);
+                }
+                else
+                {
+                    Choose(ExportOverwriteChoice.KeepBoth);
+                }
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);

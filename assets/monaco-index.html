@@ -11,7 +11,6 @@
     #editor { position: absolute; inset: 0; }
     .rnotes-find-match { background-color: rgba(224, 87, 26, 0.24); border-radius: 2px; }
     .rnotes-find-current { background-color: rgba(224, 87, 26, 0.58); border-radius: 2px; }
-    .rnotes-spell { text-decoration: underline wavy #c0603a; text-underline-offset: 2px; text-decoration-skip-ink: none; }
     .rnotes-bold { font-weight: 600; }
     .rnotes-s145 { font-size: 1.45em !important; }
     .rnotes-s135 { font-size: 1.35em !important; }
@@ -24,8 +23,6 @@
 <body>
   <div id="editor"></div>
   <script src="vs/loader.js"></script>
-  <script src="spell/nspell.js"></script>
-  <script src="spell/spell.js"></script>
   <script>
     (function () {
       'use strict';
@@ -38,16 +35,24 @@
 
       var editor = null;
       var model = null;
-      var spell = null;
       var suppress = false;
+      var docGen = 0;
+      var changeTimer = 0;
+      var headingsTimer = 0;
       var searchIds = [];
       var currentIds = [];
       var headingIds = [];
+      var searchTerm = '';
+      var searchMatches = [];
+      var searchDirty = false;
       var currentPx = 15.3;
       var currentFamily = 'Segoe UI';
       var lastContentWidth = -1;
       var headingScales = [0, 1.45, 1.25, 1.12, 1.05, 1.0, 1.0];
       var scaleClasses = { 1.45: 'rnotes-s145', 1.35: 'rnotes-s135', 1.25: 'rnotes-s125', 1.15: 'rnotes-s115', 1.12: 'rnotes-s112', 1.05: 'rnotes-s105' };
+      var FIND_LIMIT = 5000;
+      var CHANGE_DELAY = 150;
+      var HEADINGS_DELAY = 120;
       var measureCanvas = document.createElement('canvas');
       var measureContext = measureCanvas.getContext('2d');
 
@@ -63,6 +68,14 @@
       // the whole Monaco editor a third smaller than the built-in one.
       function toPixels(points) {
         return Math.round((points || 11.5) * 96 / 72 * 10) / 10;
+      }
+
+      function scheduleHeadings() {
+        if (headingsTimer) { return; }
+        headingsTimer = setTimeout(function () {
+          headingsTimer = 0;
+          applyHeadings();
+        }, HEADINGS_DELAY);
       }
 
       function applyHeadings() {
@@ -123,10 +136,83 @@
         headingIds = editor.deltaDecorations(headingIds, decorations);
       }
 
+      // The page sends the whole document when typing pauses; the host checks the
+      // generation so a message posted for the note that was open before a switch
+      // is dropped, never applied to the note now on screen.
+      function sendChange() {
+        changeTimer = 0;
+        if (suppress) { return; }
+        post({ type: 'change', text: model.getValue(), gen: docGen });
+      }
+
+      function queueChange() {
+        if (suppress || changeTimer) { return; }
+        changeTimer = setTimeout(sendChange, CHANGE_DELAY);
+      }
+
       function clearSearch() {
         if (!editor) { return; }
         searchIds = editor.deltaDecorations(searchIds, []);
         currentIds = editor.deltaDecorations(currentIds, []);
+        searchTerm = '';
+        searchMatches = [];
+        searchDirty = false;
+      }
+
+      function rangeAt(offset, length) {
+        var first = model.getPositionAt(offset);
+        var last = model.getPositionAt(offset + length);
+        return new monaco.Range(first.lineNumber, first.column, last.lineNumber, last.column);
+      }
+
+      function doSearch(term, start) {
+        if (!editor || !term) { clearSearch(); return; }
+        if (term !== searchTerm || searchDirty) {
+          clearSearch();
+          searchTerm = term;
+          searchMatches = model.findMatches(term, false, false, false, null, false, FIND_LIMIT);
+          if (searchMatches.length) {
+            var decorations = [];
+            for (var i = 0; i < searchMatches.length; i++) {
+              decorations.push({
+                range: searchMatches[i].range,
+                options: { inlineClassName: 'rnotes-find-match' }
+              });
+            }
+            searchIds = editor.deltaDecorations(searchIds, decorations);
+          }
+        }
+        if (!searchMatches.length) { return; }
+
+        // The host passes the offset of the match it wants, which is exact even
+        // past FIND_LIMIT; anything else falls back to the first match at or
+        // after that offset, wrapping to the first.
+        var range = null;
+        if (start >= 0 && start + term.length <= model.getValueLength()) {
+          var candidate = rangeAt(start, term.length);
+          if (model.getValueInRange(candidate).toLowerCase() === term.toLowerCase()) {
+            range = candidate;
+          }
+        }
+        if (!range) {
+          var current = -1;
+          for (var m = 0; m < searchMatches.length; m++) {
+            if (model.getOffsetAt(searchMatches[m].range.getStartPosition()) >= start) {
+              current = m;
+              break;
+            }
+          }
+          if (current < 0) { current = 0; }
+          range = searchMatches[current].range;
+        }
+
+        currentIds = editor.deltaDecorations(currentIds, [{
+          range: range,
+          options: { inlineClassName: 'rnotes-find-current' }
+        }]);
+        editor.setSelection(range);
+        editor.revealRangeInCenter(range, monaco.editor.ScrollType.Smooth);
+        sendCursor();
       }
 
       function sendCursor() {
@@ -148,37 +234,6 @@
           start: start,
           length: length
         });
-      }
-
-      function doSearch(term, start) {
-        if (!editor || !term) { clearSearch(); return; }
-        clearSearch();
-        var matches = model.findMatches(term, false, false, false, null, false);
-        if (!matches.length) { return; }
-
-        var decorations = [];
-        var current = -1;
-        for (var i = 0; i < matches.length; i++) {
-          decorations.push({
-            range: matches[i].range,
-            options: { inlineClassName: 'rnotes-find-match' }
-          });
-          if (current < 0 && model.getOffsetAt(matches[i].range.getStartPosition()) >= start) {
-            current = i;
-          }
-        }
-        if (current < 0) { current = 0; }
-
-        searchIds = editor.deltaDecorations(searchIds, decorations);
-        currentIds = editor.deltaDecorations(currentIds, [{
-          range: matches[current].range,
-          options: { inlineClassName: 'rnotes-find-current' }
-        }]);
-
-        var range = matches[current].range;
-        editor.setSelection(range);
-        editor.revealRangeInCenter(range, monaco.editor.ScrollType.Smooth);
-        sendCursor();
       }
 
       require.config({ paths: { vs: 'vs' } });
@@ -271,28 +326,19 @@
         });
 
         model.onDidChangeContent(function () {
-          if (!suppress) {
-            post({ type: 'change', text: model.getValue() });
-          }
-          applyHeadings();
+          if (suppress) { return; }
+          queueChange();
+          searchDirty = true;
+          scheduleHeadings();
         });
         editor.onDidLayoutChange(function () {
           var width = editor.getLayoutInfo().contentWidth;
           if (Math.abs(width - lastContentWidth) > 1) {
-            applyHeadings();
+            scheduleHeadings();
           }
         });
         editor.onDidChangeCursorPosition(sendCursor);
         editor.onDidChangeCursorSelection(sendCursor);
-
-        if (window.rnotesSpell) {
-          spell = window.rnotesSpell.create({
-            editor: editor,
-            model: model,
-            monaco: monaco,
-            post: post
-          });
-        }
 
         document.addEventListener('keydown', function (e) {
           var key = (e.key || '').toLowerCase();
@@ -320,6 +366,8 @@
           var message = event.data || {};
           switch (message.cmd) {
             case 'init':
+              if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
+              docGen = message.gen || 0;
               suppress = true;
               model.setValue(message.text || '');
               suppress = false;
@@ -333,18 +381,18 @@
               });
               clearSearch();
               applyHeadings();
-              if (spell) {
-                spell.setUserWords(message.spellWords || []);
-                spell.setEnabled(message.spell !== false);
-              }
               break;
             case 'setText':
+              if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
+              docGen = message.gen || 0;
               suppress = true;
               model.setValue(message.text || '');
               suppress = false;
               clearSearch();
               applyHeadings();
-              if (spell) { spell.rescan(); }
+              break;
+            case 'getText':
+              post({ type: 'text', id: message.id || 0, text: model.getValue() });
               break;
             case 'setFont':
               currentPx = toPixels(message.size || 11.5);
@@ -360,9 +408,6 @@
               break;
             case 'lineNumbers':
               editor.updateOptions({ lineNumbers: message.value ? 'on' : 'off' });
-              break;
-            case 'spellEnabled':
-              if (spell) { spell.setEnabled(!!message.value); }
               break;
             case 'search':
               doSearch(message.term || '', message.start || 0);

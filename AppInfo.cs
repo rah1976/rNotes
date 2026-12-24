@@ -58,12 +58,6 @@ namespace rNotes
             get { return Path.Combine(LibFolder, "cfg", "rnotes.cfg"); }
         }
 
-        /// <summary>Words added from the editor's spelling menu.</summary>
-        public static string UserDictionaryFile
-        {
-            get { return Path.Combine(LibFolder, "cfg", "userdict.txt"); }
-        }
-
         public static string DllsFolder
         {
             get { return Path.Combine(LibFolder, "dlls"); }
@@ -314,23 +308,7 @@ namespace rNotes
 
                 string tmp = path + ".tmp";
                 File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
-                if (File.Exists(path))
-                {
-                    try
-                    {
-                        File.Replace(tmp, path, null);
-                        return;
-                    }
-                    catch (IOException)
-                    {
-                        // FAT/exFAT and some network shares cannot replace in place.
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                    }
-                    File.Delete(path);
-                }
-                File.Move(tmp, path);
+                NoteStore.SwapIntoPlace(tmp, path);
             }
             catch (IOException)
             {

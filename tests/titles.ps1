@@ -1,7 +1,8 @@
 ﻿param(
-  [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
+  [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-titles"
 )
+if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }
 
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
@@ -26,6 +27,33 @@ using System;
 using System.Runtime.InteropServices;
 public class T {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="GetForegroundWindow")] public static extern IntPtr KbFg();
+  [DllImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] public static extern uint KbThread(IntPtr h, out uint pid);
+  [DllImport("user32.dll", EntryPoint="AttachThreadInput")] public static extern bool KbAttach(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] public static extern uint KbTid();
+  [DllImport("user32.dll", EntryPoint="BringWindowToTop")] public static extern bool KbTop(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="SetForegroundWindow")] public static extern bool KbSetFg(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="SetFocus")] public static extern IntPtr KbSetFocus(IntPtr h);
+  // Takes the foreground: attach to both the current foreground thread and the target
+  // thread, raise and focus the window, then detach. No key is injected, so the next
+  // SendKeys arrives as typed (an Alt tap to unlock SetForegroundWindow leaves a stale
+  // Alt state that turns the next key chord into Alt+<key>).
+  public static bool AltBring(IntPtr h) {
+    uint pid;
+    IntPtr fg = KbFg();
+    uint ft = KbThread(fg, out pid);
+    uint tt = KbThread(h, out pid);
+    uint mt = KbTid();
+    KbAttach(mt, ft, true);
+    KbAttach(mt, tt, true);
+    KbTop(h);
+    KbSetFg(h);
+    KbSetFocus(h);
+    KbAttach(mt, tt, false);
+    KbAttach(mt, ft, false);
+    System.Threading.Thread.Sleep(80);
+    return true;
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
@@ -52,7 +80,7 @@ function Activate($h) {
   $ft = [T]::GetWindowThreadProcessId($fg, [IntPtr]::Zero)
   $mt = [T]::GetCurrentThreadId()
   [T]::AttachThreadInput($mt, $ft, $true) | Out-Null
-  [T]::SetForegroundWindow($h) | Out-Null
+  [T]::AltBring($h) | Out-Null
   [T]::AttachThreadInput($mt, $ft, $false) | Out-Null
   # The window is foreground when the call returns; wait for it to be so, then
   # let the activation paint, instead of sleeping a flat 350 ms.

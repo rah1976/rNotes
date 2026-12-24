@@ -43,29 +43,20 @@ the left, the editor on the right.
   export lays the same structure out on Letter pages with built-in fonts. The PDF
   uses WinAnsi text, so characters outside that range become `?`; the HTML export
   keeps full UTF-8.
-- **Search in the note**: the box at the right of the editor toolbar highlights
-  every match in the open note, with the current match stronger. Enter or F3 moves
-  to the next match, Shift+Enter to the previous one, and Escape or the X clears
-  the search. The sidebar search box has the same X, which clears the filter and
-  shows every note again.
+- **Search in the note**: the box at the right of the editor toolbar highlights the
+  matches in the open note (up to 5,000 are marked), with the current match stronger.
+  Enter or F3 moves through every match, Shift+Enter to the previous one, and Escape
+  or the X clears the search. The sidebar search box has the same X, which clears the
+  filter and shows every note again.
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
-- **Spelling**: English spell checking runs in the editor and underlines misspelled
-  words as you type. Fenced code, inline code, URLs, e-mail addresses and link
-  targets are skipped. `F2` corrects the word at the caret, or moves to the next
-  misspelling and corrects that one; the change goes through the normal undo stack
-  and autosave. Right-clicking a misspelled word puts up to six replacements at the
-  top of the editor menu, followed by "Add to dictionary" (kept in
-  `rNotes\lib\cfg\userdict.txt`) and "Ignore" for this session. The settings
-  window can turn the marks off. The Hunspell dictionary and its suggestion list
-  ship inside the exe, so checking works with no network.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
   quotes, fenced code, bold/italic, inline code and links are coloured. The
   document stays plain text; colours are presentation only.
 - **Autosave**: changes are written 10 seconds after you stop typing, and
   immediately when you switch notes, press `Ctrl+S` or close the window.
-- **Settings window** behind the gear: pick the font face, the font size, whether
-  the editor shows line numbers and whether spelling is checked. The settings
+- **Settings window** behind the gear: pick the font face, the font size and whether
+  the editor shows line numbers. The settings
   apply immediately and are remembered between runs.
   Monaco keeps the dark palette and word wrap, adds a minimap-free markdown
   view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and
@@ -75,8 +66,7 @@ the left, the editor on the right.
   loader ship inside the exe. On startup the WebView2 files are checked and
   unpacked: the page into `rNotes\lib\editor\` and the assemblies into
   `rNotes\lib\dlls\`, so the app needs no network or installer and the exe
-  alone can build what it needs. The spelling dictionary and its suggestion
-  list are unpacked beside the page the same way. It runs in the Microsoft
+  alone can build what it needs. It runs in the Microsoft
   Edge WebView2 Runtime; if that runtime is missing, or the folder cannot be
   written, rNotes says so before opening a note and stops, rather than falling
   back to a second editor. Monaco headings are bold and grow with their level
@@ -108,12 +98,10 @@ rNotes\                 everything the app writes
   notes\                your notes as .md files
   exports\              HTML and PDF exports
   lib\                  everything that is not a note or an export
-    cfg\                settings, caret positions and the spelling dictionary
+    cfg\                settings and caret positions
       rnotes.cfg        settings and per-note caret positions (created on first run)
-      userdict.txt      words added from the spelling menu (created on demand)
     dlls\               WebView2 assemblies, unpacked from the exe at startup
     editor\             Monaco, unpacked from the exe at startup
-      spell\            the spelling dictionary and its suggestion list
     webview2\           the WebView2 browser profile, created on first use
 ```
 
@@ -145,7 +133,6 @@ note.
 | `Ctrl+S` | Save now |
 | `Ctrl`+wheel | Larger (`up`) or smaller (`down`) editor font |
 | `Ctrl+Shift+F` | Focus the in-note search |
-| `F2` | Correct the word at the caret, or the next misspelling |
 | `Enter` in the in-note search | Next match |
 | `Shift+Enter` in the in-note search | Previous match |
 | `Esc` in the in-note search | Clear the search |
@@ -178,20 +165,29 @@ the status bar all read the same number.
 ## Tests
 
 The UI harnesses drive the real executable with mouse and keyboard input and
-write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures).
-One command runs them all and times each:
+write screenshots plus `PASS`/`FAIL` lines (exit code = number of failures). One
+command runs them and times each:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -Full
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -Only find,titles
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -List
 ```
 
-It prints one line per harness (`PASS` count, `FAIL` count, seconds), repeats the
-failures at the end, keeps each harness's full output in `tests/logs\`, and exits
-with the total number of failed assertions. `-Only` takes names or leading
-fragments, so a change to the exporter can be checked without the whole suite.
-The harnesses take the desktop's foreground window and type into it, so they run
+The suite has two tiers so a small change does not pay for the whole sweep. The
+default run is the quick tier - `ui-smoke`, `notes-io`, `find`, `exports`,
+`close-guard` and `titles`, about two and a half minutes - and covers the
+ordinary note flows. The other harnesses are on demand: `-Full` runs all twenty
+(about seven minutes), and `-Only` names any harness or leading fragment for the
+area a change touches (`-Only monaco` after an editor or handshake change,
+`-Only exports,export-speed` for the exporters, `-Only switch-race` for the
+note-switch handshake). `-List` prints the two tiers.
+
+The suite prints one line per harness (`PASS` count, `FAIL` count, seconds),
+repeats the failures at the end, keeps each harness's full output in
+`tests/logs\`, and exits with the total number of failed assertions. The
+harnesses take the desktop's foreground window and type into it, so they run
 one at a time; each keeps its own folder under `%TEMP%` so a run leaves your own
 notes alone.
 
@@ -200,7 +196,11 @@ appearing, a key reaching `rnotes.cfg`, the notes folder settling after a save,
 the app draining its input queue - through `tests/waits.ps1`, and only falls back
 to the old fixed sleep once its allowance is spent. A fixed sleep is used where
 the test asserts that something did *not* happen (no save before the autosave
-delay) or where the app is genuinely busy (the ~3 s WebView2 start).
+delay) or where the app is genuinely busy (the ~3 s WebView2 start). Each
+harness takes the foreground with `AltBring` (attaching to the foreground and the
+target thread, raising and focusing the window) - no key is injected to unlock
+the foreground, because a stale Alt state turns the next `SendKeys` chord into
+an Alt combination.
 
 A single harness still runs on its own:
 
@@ -219,10 +219,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/close-guard.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/zoom-center.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/long-name.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/exports.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/export-speed.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/find.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/find-many.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/monaco.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/spell.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/focus-caret.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/switch-race.ps1
 ```
 
 `ui-smoke.ps1` covers first-run seeding, note creation, autosave timing, search
@@ -265,23 +267,26 @@ structure, the PDF header, page objects, fonts, dark background and xref, plus t
 the note file is untouched. It also exports each format twice: Overwrite replaces
 the file and leaves no copy, Keep both writes `Alpha 2.html` and `Alpha 2.pdf`
 without touching the first files, a third HTML export skips to `Alpha 3.html`,
-and Escape cancels before the theme dialog. `find.ps1` drives both search boxes: the sidebar filter
+and Escape cancels before the theme dialog; Tab to Cancel and Enter also cancels
+without writing a file. `export-speed.ps1` calls the PDF exporter directly and
+fails if an 8 000-character unbroken word, a 16 000-character one or a code block
+with an 8 000-character line takes more than 1.5 s. `find.ps1` drives both search boxes: the sidebar filter
 and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
-no-match message and Escape. `monaco.ps1` starts the app, checks that the exe
+no-match message and Escape. `find-many.ps1` puts 1 200 matches in a note and
+checks that the count is complete and that Shift+Enter from the first match jumps
+to the last one, past Monaco's 999-match default limit. `monaco.ps1` starts the app, checks that the exe
 unpacks the WebView2 files into `rNotes\lib\dlls` during startup, proves the
 WebView2 window is alive, types and saves with `Ctrl+S` and autosave, searches
 inside the note, hides and shows the line numbers from the settings window
 (checking the gutter shift and the restart handshake), restarts, saves on a
 note switch and on close, proves a folder holding only the exe still starts,
 and blocks the dlls folder to prove the app reports the failed unpack and stops
-before showing a note. `spell.ps1` starts with a note full of misspellings, checks
-that the dictionary is unpacked, presses F2 through the words and reads each
-correction back from the note file, proves a misspelling inside a fenced code
-block is left alone, right-clicks a word and clicks a suggested replacement,
-adds a word to the dictionary and shows it is skipped after a restart, and turns
-the Spelling switch off and on from the settings window. `focus-caret.ps1` clicks
+before showing a note. `focus-caret.ps1` clicks
 between notes and types without touching the editor first, checks that the caret
 stays where it was left in each note, and restarts to prove those positions come
-back from the settings file.
-All eighteen run against a copy of the exe (and the WebView2 Runtime) in
+back from the settings file. `switch-race.ps1` types into a 3.4 MB note and clicks
+another note row at once: the switch must not mark the new note dirty or let the
+old note's text into it, and the keystroke must be saved with the note it was
+typed in.
+All twenty run against a copy of the exe (and the WebView2 Runtime) in
 `%TEMP%\...` so your own notes are never touched.

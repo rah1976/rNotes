@@ -463,58 +463,67 @@ namespace rNotes
             try
             {
                 File.WriteAllText(tmp, text ?? "", Utf8NoBom);
-                if (File.Exists(path))
-                {
-                    try
-                    {
-                        File.Replace(tmp, path, null);
-                        return;
-                    }
-                    catch (IOException)
-                    {
-                        // FAT/exFAT and some network shares cannot replace in place.
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                    }
-
-                    // Delete-then-move has a window where no note exists at all. Keep
-                    // the old file under .bak until the new one is in place, so a
-                    // failure here leaves the previous text recoverable instead of
-                    // deleting both copies.
-                    string backup = path + ".bak";
-                    File.Move(path, backup);
-                    try
-                    {
-                        File.Move(tmp, path);
-                    }
-                    catch
-                    {
-                        if (!File.Exists(path))
-                        {
-                            try
-                            {
-                                File.Move(backup, path);
-                            }
-                            catch (IOException)
-                            {
-                            }
-                            catch (UnauthorizedAccessException)
-                            {
-                            }
-                        }
-                        throw;
-                    }
-                    TryDelete(backup);
-                    return;
-                }
-                File.Move(tmp, path);
+                SwapIntoPlace(tmp, path);
             }
             catch
             {
                 TryDelete(tmp);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Moves a fully written temporary file onto its target. File.Replace keeps
+        /// the old file if anything fails; where replace is unavailable (FAT/exFAT,
+        /// some network shares) the old file is renamed to .bak until the new one is
+        /// in place, so a failure leaves the previous content recoverable instead of
+        /// deleting both copies.
+        /// </summary>
+        public static void SwapIntoPlace(string tmp, string path)
+        {
+            if (File.Exists(path))
+            {
+                try
+                {
+                    // Replacing keeps the old file if anything fails here.
+                    File.Replace(tmp, path, null);
+                    return;
+                }
+                catch (IOException)
+                {
+                    // FAT/exFAT and some network shares cannot replace in place.
+                }
+                catch (PlatformNotSupportedException)
+                {
+                }
+
+                string backup = path + ".bak";
+                File.Move(path, backup);
+                try
+                {
+                    File.Move(tmp, path);
+                }
+                catch
+                {
+                    if (!File.Exists(path))
+                    {
+                        try
+                        {
+                            File.Move(backup, path);
+                        }
+                        catch (IOException)
+                        {
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                        }
+                    }
+                    throw;
+                }
+                TryDelete(backup);
+                return;
+            }
+            File.Move(tmp, path);
         }
 
         private static void TryDelete(string path)

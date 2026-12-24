@@ -29,7 +29,17 @@ namespace rNotes
         private float _size = 11.5f;
         private bool _readOnly;
         private bool _lineNumbers = true;
-        private bool _spellCheck = true;
+
+        // Every text handed to the page carries this number and the page echoes it
+        // in its change messages, so a change posted for the note that was open
+        // before a switch is dropped instead of landing in the note open now.
+        private int _docGeneration;
+
+        // A text request asks the page for model.getValue(). Messages run in order
+        // both ways, so when the reply arrives every change posted before it has
+        // already been handled and the reply is the page's current text.
+        private int _textRequestSeq;
+        private int _pendingTextRequest;
 
         private int _pendingSelectStart = -1;
         private int _pendingSelectLength;
@@ -49,8 +59,8 @@ namespace rNotes
         public event Action<int, int, int, int> CaretMoved;
         public event Action<string> Failed;
 
-        /// <summary>A short message the page wants in the status bar.</summary>
-        public event Action<string> Notice;
+        /// <summary>The page's text, answering <see cref="RequestText"/>.</summary>
+        public event Action<string> TextReplied;
 
         public MonacoEditorHost()
         {
@@ -79,6 +89,12 @@ namespace rNotes
         public string DocumentText
         {
             get { return _text; }
+        }
+
+        /// <summary>True once the page has loaded and the handshake is done.</summary>
+        public bool IsReady
+        {
+            get { return _ready; }
         }
 
         public int Line { get; private set; }
@@ -144,10 +160,27 @@ namespace rNotes
         {
             _text = text ?? "";
             _pendingSelectStart = -1;
+            _docGeneration++;
             if (_ready)
             {
-                Post(new Dictionary<string, object> { { "cmd", "setText" }, { "text", _text } });
+                Post(new Dictionary<string, object> { { "cmd", "setText" }, { "text", _text }, { "gen", _docGeneration } });
             }
+        }
+
+        /// <summary>
+        /// Asks the page for its current text. The reply arrives as
+        /// <see cref="TextReplied"/>; 0 means the page is not ready yet.
+        /// </summary>
+        public int RequestText()
+        {
+            if (!_ready || _web.IsDisposed)
+            {
+                return 0;
+            }
+            _textRequestSeq++;
+            _pendingTextRequest = _textRequestSeq;
+            Post(new Dictionary<string, object> { { "cmd", "getText" }, { "id", _textRequestSeq } });
+            return _textRequestSeq;
         }
 
         public void SetFont(string family, float size)
@@ -176,16 +209,6 @@ namespace rNotes
             if (_ready)
             {
                 Post(new Dictionary<string, object> { { "cmd", "lineNumbers" }, { "value", value } });
-            }
-        }
-
-        /// <summary>Turns the page's spell checker on or off.</summary>
-        public void SetSpellCheck(bool value)
-        {
-            _spellCheck = value;
-            if (_ready)
-            {
-                Post(new Dictionary<string, object> { { "cmd", "spellEnabled" }, { "value", value } });
             }
         }
 
@@ -328,11 +351,32 @@ namespace rNotes
                     break;
 
                 case "change":
-                    _text = TextOf(message, "text");
-                    EventHandler changed = TextChangedByUser;
-                    if (changed != null)
                     {
-                        changed(this, EventArgs.Empty);
+                        // A change posted for the note that was open before a note
+                        // switch carries the old generation and is dropped: the host
+                        // only accepts text the page wrote for the note open now.
+                        if (NumberOf(message, "gen", -1) != _docGeneration)
+                        {
+                            break;
+                        }
+                        _text = TextOf(message, "text");
+                        EventHandler changed = TextChangedByUser;
+                        if (changed != null)
+                        {
+                            changed(this, EventArgs.Empty);
+                        }
+                    }
+                    break;
+
+                case "text":
+                    if (NumberOf(message, "id", 0) == _pendingTextRequest && _pendingTextRequest != 0)
+                    {
+                        _pendingTextRequest = 0;
+                        Action<string> replied = TextReplied;
+                        if (replied != null)
+                        {
+                            replied(TextOf(message, "text"));
+                        }
                     }
                     break;
 
@@ -375,25 +419,6 @@ namespace rNotes
                         zoom(NumberOf(message, "direction", 0) < 0 ? -1 : 1);
                     }
                     break;
-
-                case "spellAdd":
-                    {
-                        string word = TextOf(message, "word");
-                        if (word.Length > 0 && !UserDictionary.Add(word))
-                        {
-                            RaiseNotice("The word could not be added to the dictionary");
-                        }
-                    }
-                    break;
-
-                case "spellFixed":
-                    RaiseNotice("Corrected \"" + TextOf(message, "from") + "\" to \"" +
-                        TextOf(message, "to") + "\"");
-                    break;
-
-                case "spellNotice":
-                    RaiseNotice(TextOf(message, "text"));
-                    break;
             }
         }
 
@@ -404,12 +429,11 @@ namespace rNotes
             {
                 { "cmd", "init" },
                 { "text", _text },
+                { "gen", _docGeneration },
                 { "family", _family },
                 { "size", _size },
                 { "readOnly", _readOnly },
-                { "lineNumbers", _lineNumbers },
-                { "spell", _spellCheck },
-                { "spellWords", UserDictionary.Load() }
+                { "lineNumbers", _lineNumbers }
             });
 
             if (_pendingSelectStart >= 0)
@@ -482,15 +506,6 @@ namespace rNotes
             if (handler != null)
             {
                 handler(this, EventArgs.Empty);
-            }
-        }
-
-        private void RaiseNotice(string text)
-        {
-            Action<string> notice = Notice;
-            if (notice != null && !string.IsNullOrEmpty(text))
-            {
-                notice(text);
             }
         }
 

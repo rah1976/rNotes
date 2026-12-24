@@ -27,12 +27,6 @@
     <EmbeddedResource Include="assets\App.ico" LogicalName="rNotes.app.ico" />
     <EmbeddedResource Include="assets\monaco.zip" LogicalName="rNotes.monaco.zip" />
     <EmbeddedResource Include="assets\monaco-index.html" LogicalName="rNotes.monaco.html" />
-    <EmbeddedResource Include="assets\spell\nspell.js" LogicalName="rNotes.spell.nspell.js" />
-    <EmbeddedResource Include="assets\spell\spell.js" LogicalName="rNotes.spell.spell.js" />
-    <EmbeddedResource Include="assets\spell\en_US.aff" LogicalName="rNotes.spell.en_US.aff" />
-    <EmbeddedResource Include="assets\spell\en_US.dic" LogicalName="rNotes.spell.en_US.dic" />
-    <EmbeddedResource Include="assets\spell\freq.txt" LogicalName="rNotes.spell.freq.txt" />
-    <EmbeddedResource Include="assets\spell\LICENSE.txt" LogicalName="rNotes.spell.LICENSE.txt" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll')" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.WinForms.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll')" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="rNotes.webview2.WebView2Loader.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll')" />

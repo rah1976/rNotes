@@ -294,8 +294,9 @@ checks the pill names a real family and that the corrected name is written back.
 
 # Second pass — v1.1.121 (Monaco editor, spelling, exports)
 
-Audited HEAD `baddbf0` (v1.1.121), built unchanged as v1.1.122 in a scratch copy;
-no source file was changed for this pass. Tags: `[reproduced]` = a probe against the
+Audited HEAD `baddbf0` (v1.1.121) in a scratch build; fixed and built as v1.1.123.
+**Status: fixed in v1.1.123** - B16-B20 and B22-B25 below carry the fix and its test;
+B21 and B23 went away with the spell checking feature, which was removed in v1.1.123. Tags: `[reproduced]` = a probe against the
 built exe or the bundled Monaco page showed it, `[code]` = read and traced, not driven.
 Severity follows the table at the top of this file.
 
@@ -362,6 +363,8 @@ cached copy on save/switch and fetch `model.getValue()` from the page (request/r
 message or `ExecuteScriptAsync`). Stop-gap: ignore `change` until the page acknowledges
 the pending `setText`, and do not let `Post` fail silently.
 
+**Fixed (v1.1.123):** every `setText` carries a generation the page echoes in each `change` and the host drops mismatched ones; note switches, saves and closes ask the page for `model.getValue()` first (`getText`/`text`, ordered with `change`) and the page coalesces changes to one per 150 ms. `tests/switch-race.ps1` fires the race on a 3.4 MB note: red on the build before the fix (Beta became `Alpha 2.md`), green after.
+
 ## Medium
 
 ### B17 — In-note search stops at 999 matches — [reproduced]
@@ -379,6 +382,8 @@ bundled Monaco page: a model with 1500 occurrences of `aaa` gives
 `findMatches('aaa', false,false,false,null,false).length == 999`; passing a limit of
 5000 returns 1500. Fix: pass a limit large enough for the document (or page matches),
 cap decorations separately, and only wrap when the search really wrapped.
+
+**Fixed (v1.1.123):** `findMatches` is called with a 5,000-match limit, results are cached per term, and the host's exact match offset is selected directly even past the limit. `tests/find-many.ps1` (1 200 matches; Shift+Enter from the first match must reach the last, line 1203) is red before the fix and green after. The README now says up to 5,000 matches are marked.
 
 ### B18 — PDF export turns quadratic and freezes the app on a long unbroken line — [reproduced, measured]
 
@@ -404,6 +409,8 @@ minified line of 20-50k chars blocks the UI for tens of seconds to minutes on on
 click, with no progress and no cancel. Fix: measure incrementally (add the width of the
 fitting prefix) or binary-search `fit`; for monospace code use a per-character width
 instead of re-measuring substrings.
+
+**Fixed (v1.1.123):** a word or code line wider than the line is fitted with cached per-character widths (`TextMeasurer.CharWidth` / `NoteExporter.FitCount`) instead of re-measuring every prefix. `tests/export-speed.ps1`: the 16 000-character word went from 40.7 s to under a second; the harness fails on the old build and passes now.
 
 ### B19 — Every keystroke ships the whole document to C# and rescans every line for headings — [reproduced, measured]
 
@@ -434,6 +441,8 @@ text (or ask for the text only when saving), debounce `applyHeadings`, update he
 for the touched lines only. The sidebar search's `RefreshList` (directory scan and
 `Title()` inside the sort comparator on every keystroke) should reuse a cached list.
 
+**Fixed (v1.1.123):** the page coalesces `change` posts to one per 150 ms and debounces `applyHeadings` (120 ms); `RefreshList` builds `NoteItem`s once, sorts them and filters them instead of calling `Title()` inside the sort comparator and the filter. Typing in a note no longer pays the full round trip per keystroke.
+
 ### B20 — AppSettings.Save still deletes rnotes.cfg before putting the new one in place — [code]
 
 `AppSettings.cs:119-136` (fallback `File.Delete(path); File.Move(tmp, path)`), same pattern
@@ -448,6 +457,8 @@ at all (window size, font, caret positions, last note gone). Narrow path, so Med
 but the B7 entry currently reads as closed. Fix: reuse the `.bak` fallback (or one shared
 swap helper) and correct B7.
 
+**Fixed (v1.1.123):** the `.bak` swap moved into `NoteStore.SwapIntoPlace`, used by `Write`, `AppSettings.Save` and `AppInfo.RetargetLastNote`.
+
 ## Low
 
 ### B21 — Spell checking silently turns itself off in notes over 250 000 characters — [code]
@@ -459,6 +470,8 @@ A note over 250 000 chars gets no marks at all, and `F2` then reports "No spelli
 errors" because the scan never ran; README.md:53-61 documents no size limit. Either say
 so in the status bar or document the cap.
 
+**Removed (v1.1.123):** spell checking was removed from the app, so the cap no longer exists (B21 closed with the feature).
+
 ### B22 — Enter on the Cancel button in the export-conflict dialog keeps both files — [code]
 
 `ExportConflictForm.cs:146-150`
@@ -468,6 +481,8 @@ so in the status bar or document the cap.
 choice is KeepBoth (a numbered copy is written), not Cancel. Map the focused button
 instead.
 
+**Fixed (v1.1.123):** Enter maps the focused button (Overwrite, Cancel, otherwise Keep both). Added to `tests/exports.ps1` (Tab to Cancel, Enter): red on the old build, green now.
+
 ### B23 — A user-dictionary file without a trailing newline gets its last word fused with the next — [code]
 
 `UserDictionary.cs:75` (`File.AppendAllText(FilePath, word + Environment.NewLine, Utf8NoBom)`)
@@ -476,6 +491,8 @@ instead.
 `userdict.txt` whose last line lacks a newline becomes `lastwordnewword` on the next
 "Add to dictionary", and neither word is recognised afterwards. Check the last byte (or
 append the newline first) before appending.
+
+**Removed (v1.1.123):** `UserDictionary` went away with the spell checking feature (B23 closed with it).
 
 ### B24 — Harness defects: welcome.ps1 calls a method that does not exist; default `-Exe` points at the sibling repo — [reproduced]
 
@@ -489,10 +506,14 @@ contain a method named 'Activate'"), costing three assertions in every run. It s
 `rNotes` build folder, not this checkout's `bin\Release\net481\rNotes.exe`, so
 running the suite with no `-Exe` tests another tree's exe.
 
+**Fixed (v1.1.123):** `welcome.ps1` calls `Activate $h`; every harness resolves its default `-Exe` from `$PSScriptRoot` (`bin\Release\net481\rNotes.exe` under the repo root), and `AltBring` gives a reliable no-key foreground switch. The suite is now tiered: the default run is the quick tier, `-Full` runs all twenty, `-List` shows the groups.
+
 ### B25 — Stale tooltip — [code]
 
 `MainForm.cs:184`: the gear tooltip still reads "Settings (font and size)"; the window
 now also holds Line numbers and Spelling.
+
+**Fixed (v1.1.123):** the tooltip reads "Settings (font, size, line numbers)".
 
 ## Ruled out (this pass)
 
@@ -515,8 +536,8 @@ now also holds Line numbers and Spelling.
 
 ## Suggested order of work (second pass)
 
-1. B16 — the only data-loss item; fix first.
-2. B18 and B19 — the two performance items.
-3. B17 — the 999-match search cap.
-4. B20 and B21 — settings swap fallback, spell cap.
-5. B22, B23, B24, B25 — small.
+1. B16 — the only data-loss item; fixed.
+2. B18 and B19 — the two performance items; fixed.
+3. B17 — the 999-match search cap; fixed.
+4. B20 — settings swap fallback; fixed. B21 went with the spell checking removal.
+5. B22, B23, B24, B25 — fixed (B23 went with the spell checking removal).

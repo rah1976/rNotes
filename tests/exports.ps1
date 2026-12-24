@@ -1,7 +1,8 @@
 ﻿param(
-  [string]$Exe = "rNotes/bin/Release/net481/rNotes.exe",
+  [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-exports"
 )
+if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }
 
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
@@ -27,6 +28,33 @@ using System.Runtime.InteropServices;
 using System.Text;
 public class EX {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="GetForegroundWindow")] public static extern IntPtr KbFg();
+  [DllImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] public static extern uint KbThread(IntPtr h, out uint pid);
+  [DllImport("user32.dll", EntryPoint="AttachThreadInput")] public static extern bool KbAttach(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] public static extern uint KbTid();
+  [DllImport("user32.dll", EntryPoint="BringWindowToTop")] public static extern bool KbTop(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="SetForegroundWindow")] public static extern bool KbSetFg(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="SetFocus")] public static extern IntPtr KbSetFocus(IntPtr h);
+  // Takes the foreground: attach to both the current foreground thread and the target
+  // thread, raise and focus the window, then detach. No key is injected, so the next
+  // SendKeys arrives as typed (an Alt tap to unlock SetForegroundWindow leaves a stale
+  // Alt state that turns the next key chord into Alt+<key>).
+  public static bool AltBring(IntPtr h) {
+    uint pid;
+    IntPtr fg = KbFg();
+    uint ft = KbThread(fg, out pid);
+    uint tt = KbThread(h, out pid);
+    uint mt = KbTid();
+    KbAttach(mt, ft, true);
+    KbAttach(mt, tt, true);
+    KbTop(h);
+    KbSetFg(h);
+    KbSetFocus(h);
+    KbAttach(mt, tt, false);
+    KbAttach(mt, ft, false);
+    System.Threading.Thread.Sleep(80);
+    return true;
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -46,7 +74,7 @@ public class EX {
     IntPtr fg = GetForegroundWindow();
     uint ft = GetWindowThreadProcessId(fg, IntPtr.Zero);
     uint mt = GetCurrentThreadId();
-    AttachThreadInput(mt, ft, true); SetForegroundWindow(h); AttachThreadInput(mt, ft, false);
+    AttachThreadInput(mt, ft, true); AltBring(h); AttachThreadInput(mt, ft, false);
     System.Threading.Thread.Sleep(350);
   }
   public static void Click(IntPtr h, int x, int y) {
@@ -316,6 +344,24 @@ Start-Sleep -Milliseconds 700
 Assert (@(Get-ChildItem $exports -Filter "*.html").Count -eq $htmlCount) "Escape cancels without writing an export"
 Assert ([EX]::Find($p.Id, "Export note") -eq [IntPtr]::Zero) "Escape closes before the theme dialog"
 Assert ([EX]::Find($p.Id, "Export already exists") -eq [IntPtr]::Zero) "Escape closes the conflict dialog"
+
+# Tab to Cancel and press Enter: the focused button wins. Enter on Cancel used to
+# choose Keep both and write a numbered copy.
+$htmlCount = @(Get-ChildItem $exports -Filter "*.html").Count
+[EX]::Click($h, 215, 20)
+Start-Sleep -Milliseconds 700
+$conflict = [EX]::Find($p.Id, "Export already exists")
+Assert ($conflict -ne [IntPtr]::Zero) "the conflict dialog opens for the Enter-on-Cancel check"
+if ($conflict -ne [IntPtr]::Zero) {
+  [EX]::Activate($conflict)
+  [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+  Start-Sleep -Milliseconds 250
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+}
+Start-Sleep -Milliseconds 800
+Assert ([EX]::Find($p.Id, "Export already exists") -eq [IntPtr]::Zero) "Enter on Cancel closes the conflict dialog"
+Assert ([EX]::Find($p.Id, "Export note") -eq [IntPtr]::Zero) "Enter on Cancel does not continue to the theme dialog"
+Assert (@(Get-ChildItem $exports -Filter "*.html").Count -eq $htmlCount) "Enter on Cancel writes no export"
 
 # The source note must not be changed by exporting.
 $noteText = [System.IO.File]::ReadAllText((Join-Path $notes "Alpha.md"))
