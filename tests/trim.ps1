@@ -96,7 +96,7 @@ $notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $blank = Join-Path $notes "Blanks.md"

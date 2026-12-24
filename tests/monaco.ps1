@@ -7,8 +7,8 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # Monaco is the only editor. This harness starts the app, types into the
 # WebView2 editor, saves with Ctrl+S and autosave, searches inside the note,
 # hides and shows the line-number gutter from the settings window, restarts,
-# and finally proves the app still starts with only the exe beside it and stops
-# with a clear error when the bundled WebView2 files cannot be unpacked.
+# and finally proves the app stops with a clear error when the WebView2 files
+# it ships with are missing.
 
 $ErrorActionPreference = "Stop"
 
@@ -249,12 +249,12 @@ function Prepare-Folder($dir, $copyRuntime) {
     Get-ChildItem -Path $exeDir | ForEach-Object {
       Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
     }
-    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\dlls", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
+    foreach ($junk in @("notes", "exports", "editor", "webview2", "rNotes\notes", "rNotes\exports", "rNotes\lib\editor", "rNotes\lib\webview2", "rNotes\lib\cfg", "rnotes.cfg", "monaco-preview.png")) {
       $p = Join-Path $dir $junk
       if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
   } else {
-    Copy-Item -Path $Exe -Destination (Join-Path $dir "rNotes.exe") -Force
+    & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $dir
   }
   New-Item -ItemType Directory -Path (Join-Path $dir "rNotes\lib\cfg") -Force | Out-Null
 }
@@ -279,8 +279,8 @@ $h = $p.MainWindowHandle
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the first note opens ('" + $p.MainWindowTitle + "')")
 Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the WebView2 browser window is visible inside the editor"
 Assert ([MN]::IsWindowVisible($h)) "the main window is shown"
-Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the exe unpacks the WebView2 assemblies at startup"
-Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the exe unpacks the native WebView2 loader at startup"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the WebView2 assemblies ship in rNotes\lib\dlls"
+Assert (Test-Path (Join-Path $WorkDir "rNotes\lib\dlls\WebView2Loader.dll")) "the native WebView2 loader ships in rNotes\lib\dlls"
 $status = StatusText $h
 Assert ($status -match "2 notes") ("the status bar reports both notes ('" + $status + "')")
 Shot $h (Join-Path $WorkDir "shots/01-monaco-start.png") $true
@@ -297,7 +297,7 @@ Assert (Wait-ForFileText $alphaPath "typed-in-monaco" 6) "Ctrl+S in Monaco write
 Assert (Wait-ForFileText $alphaPath "more-autosave" 14) "typing in Monaco autosaves after the idle delay"
 
 # ---------------------------------------------------------------- in-note search
-[System.Windows.Forms.SendKeys]::SendWait("^+f")
+[System.Windows.Forms.SendKeys]::SendWait("^f")
 Start-Sleep -Milliseconds 500
 [System.Windows.Forms.SendKeys]::SendWait("alpha")
 Start-Sleep -Milliseconds 600
@@ -314,13 +314,13 @@ Start-Sleep -Milliseconds 500
 $status = StatusText $h
 Assert (-not ($status -match "matches")) ("Escape clears the in-note search ('" + $status + "')")
 
-# Ctrl+F from the WebView focuses the sidebar search.
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+# Ctrl+Shift+F from the WebView focuses the sidebar search.
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 500
 [System.Windows.Forms.SendKeys]::SendWait("Beta")
 Start-Sleep -Milliseconds 500
 $status = StatusText $h
-Assert ($status -match "1 note") ("Ctrl+F from Monaco filters the note list ('" + $status + "')")
+Assert ($status -match "1 note") ("Ctrl+Shift+F from Monaco filters the note list ('" + $status + "')")
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Start-Sleep -Milliseconds 500
 
@@ -415,50 +415,54 @@ if (-not $exited) { $p.Kill() }
 Start-Sleep -Milliseconds 400
 Assert ((Get-Content -LiteralPath $betaPath -Raw).Contains("close-save")) "closing the window saves the Monaco note"
 
-# ---------------------------------------------------------------- exe only
-# The whole point of the embedded files: one exe in a folder, no DLLs, and
-# Monaco still starts by unpacking what it needs.
-$onlyDir = Join-Path $WorkDir "exe-only"
+# ---------------------------------------------------------------- missing WebView2 files
+# The WebView2 files ship in rNotes\lib\dlls, not inside the exe: a folder that
+# holds only rNotes.exe has no editor, and the app must say so and stop before
+# opening a note.
+$onlyDir = Join-Path $WorkDir "no-dlls"
 Prepare-Folder $onlyDir $false
+Remove-Item (Join-Path $onlyDir "rNotes\lib\dlls") -Recurse -Force
 New-Item -ItemType Directory -Path (Join-Path $onlyDir "rNotes\notes") | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes/notes/Alpha.md"),
   "Alpha`r`n`r`nbody alpha`r`n", $utf8)
 [System.IO.File]::WriteAllText((Join-Path $onlyDir "rNotes\lib\cfg\rnotes.cfg"),
   "font=Segoe UI`r`nsize=11.5`r`n", $utf8)
-$p = Start-App $onlyDir
-$h = $p.MainWindowHandle
-Start-Sleep -Milliseconds 1500
-$status = StatusText $h
-Assert (-not $p.HasExited) "a folder holding only rNotes.exe starts"
-Assert ([MN]::VisibleChromeChildren($h) -eq 1) "the exe alone unpacks the WebView2 files and starts Monaco"
-Assert (Test-Path (Join-Path $onlyDir "rNotes\lib\dlls\WebView2Loader.dll")) "the unpacked native loader lands in rNotes\lib\dlls"
-Assert ($status -match "1 note") ("the note is open with nothing beside the exe ('" + $status + "')")
-Stop-App $p
-
-# ---------------------------------------------------------------- blocked unpack
-# The exe carries the WebView2 files, so a copy without a dlls folder is fine: it
-# unpacks them itself. A file where rNotes\lib\dlls should be makes the unpack
-# impossible; the app must report it and stop before showing the editor.
-$missingDir = Join-Path $WorkDir "missing"
-Prepare-Folder $missingDir $false
-New-Item -ItemType Directory -Path (Join-Path $missingDir "rNotes\notes") | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $missingDir "rNotes/notes/Alpha.md"),
-  "Alpha`r`n`r`nbody alpha`r`n", $utf8)
-Set-Content -LiteralPath (Join-Path $missingDir "rNotes\lib\dlls") -Value "not a folder" -Encoding ASCII
-$p = Start-Process -FilePath (Join-Path $missingDir "rNotes.exe") -PassThru
+$p = Start-Process -FilePath (Join-Path $onlyDir "rNotes.exe") -PassThru
 $deadline = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $deadline) {
   $p.Refresh()
   if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }
   Start-Sleep -Milliseconds 150
 }
-Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a blocked dlls folder reports an error ('" + $p.MainWindowTitle + "')")
-Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the WebView2 files cannot be unpacked"
+Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a folder holding only rNotes.exe reports an error ('" + $p.MainWindowTitle + "')")
+Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the WebView2 files are missing"
 if (-not $p.HasExited) {
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
   if (-not $p.WaitForExit(5000)) { $p.Kill() }
 }
-Assert ((Get-Item (Join-Path $missingDir "rNotes\lib\dlls")).PSIsContainer -eq $false) "the blocked path is left alone"
+
+# A partial set is just as fatal: with the native loader gone the app stops with
+# the same report and leaves the files that are there alone.
+$partialDir = Join-Path $WorkDir "partial-dlls"
+Prepare-Folder $partialDir $false
+Remove-Item (Join-Path $partialDir "rNotes\lib\dlls\WebView2Loader.dll") -Force
+New-Item -ItemType Directory -Path (Join-Path $partialDir "rNotes\notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $partialDir "rNotes/notes/Alpha.md"),
+  "Alpha`r`n`r`nbody alpha`r`n", $utf8)
+$p = Start-Process -FilePath (Join-Path $partialDir "rNotes.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline) {
+  $p.Refresh()
+  if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }
+  Start-Sleep -Milliseconds 150
+}
+Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a missing WebView2 loader reports an error ('" + $p.MainWindowTitle + "')")
+Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the WebView2 loader is missing"
+if (-not $p.HasExited) {
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
+}
+Assert (Test-Path (Join-Path $partialDir "rNotes\lib\dlls\Microsoft.Web.WebView2.Core.dll")) "the WebView2 files that are there are left in place"
 
 Write-Output ("failures=" + $script:fails)
 exit $script:fails

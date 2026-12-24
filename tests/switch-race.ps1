@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-switch-race"
 )
@@ -89,7 +89,7 @@ for ($i = 1; $i -le 40000; $i++) { $alphaLines += ("alpha line $i of the big not
 [IO.File]::WriteAllText($alpha, (($alphaLines -join "`r`n") + "`r`n"), $utf8)
 [IO.File]::WriteAllText($beta, "Beta`r`n====`r`n`r`nbody beta`r`n", $utf8)
 [IO.File]::WriteAllLines($cfgPath, @("width=940", "height=720", "maximized=0", "sidebar=190", "linenumbers=1", "font=Segoe UI", "size=9.5", ("last=" + $alpha)), $utf8)
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(20)

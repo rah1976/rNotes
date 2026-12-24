@@ -163,7 +163,7 @@ if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 Set-Content -LiteralPath (Join-Path $notes "Alpha.md") -Value "Alpha`r`n=====`r`n`r`nbody alpha`r`n" -Encoding UTF8
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(20)

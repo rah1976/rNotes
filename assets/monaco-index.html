@@ -43,8 +43,10 @@
       var currentIds = [];
       var headingIds = [];
       var searchTerm = '';
+      var searchCase = false;
       var searchMatches = [];
       var searchDirty = false;
+      var currentMatchOffset = -1;
       var currentPx = 15.3;
       var currentFamily = 'Segoe UI';
       var lastContentWidth = -1;
@@ -157,6 +159,7 @@
         searchTerm = '';
         searchMatches = [];
         searchDirty = false;
+        currentMatchOffset = -1;
       }
 
       function rangeAt(offset, length) {
@@ -165,12 +168,30 @@
         return new monaco.Range(first.lineNumber, first.column, last.lineNumber, last.column);
       }
 
-      function doSearch(term, start) {
+      function sameText(a, b, matchCase) {
+        return matchCase ? a === b : a.toLowerCase() === b.toLowerCase();
+      }
+
+      function escapeRegExp(s) {
+        return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+
+      // A replace changes the model outside typing: post the new text now
+      // instead of waiting out the typing pause, so the host's cached copy and
+      // the replaced notice that follows it describe the same document.
+      function flushChange() {
+        if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
+        post({ type: 'change', text: model.getValue(), gen: docGen });
+      }
+
+      function doSearch(term, start, matchCase) {
         if (!editor || !term) { clearSearch(); return; }
-        if (term !== searchTerm || searchDirty) {
+        matchCase = !!matchCase;
+        if (term !== searchTerm || matchCase !== searchCase || searchDirty) {
           clearSearch();
           searchTerm = term;
-          searchMatches = model.findMatches(term, false, false, false, null, false, FIND_LIMIT);
+          searchCase = matchCase;
+          searchMatches = model.findMatches(term, false, false, searchCase, null, false, FIND_LIMIT);
           if (searchMatches.length) {
             var decorations = [];
             for (var i = 0; i < searchMatches.length; i++) {
@@ -190,7 +211,7 @@
         var range = null;
         if (start >= 0 && start + term.length <= model.getValueLength()) {
           var candidate = rangeAt(start, term.length);
-          if (model.getValueInRange(candidate).toLowerCase() === term.toLowerCase()) {
+          if (sameText(model.getValueInRange(candidate), term, searchCase)) {
             range = candidate;
           }
         }
@@ -206,6 +227,7 @@
           range = searchMatches[current].range;
         }
 
+        currentMatchOffset = model.getOffsetAt(range.getStartPosition());
         currentIds = editor.deltaDecorations(currentIds, [{
           range: range,
           options: { inlineClassName: 'rnotes-find-current' }
@@ -213,6 +235,54 @@
         editor.setSelection(range);
         editor.revealRangeInCenter(range, monaco.editor.ScrollType.Smooth);
         sendCursor();
+      }
+
+      // Replace the match at the host's current offset when it is still there,
+      // then select the next one. A stale offset selects the next match instead
+      // of replacing text the user is not looking at.
+      function replaceOne(term, replacement, start, matchCase) {
+        if (!editor || !term) { return; }
+        matchCase = !!matchCase;
+        var range = null;
+        if (start >= 0 && start + term.length <= model.getValueLength()) {
+          var candidate = rangeAt(start, term.length);
+          if (sameText(model.getValueInRange(candidate), term, matchCase)) {
+            range = candidate;
+          }
+        }
+        if (!range) {
+          doSearch(term, Math.max(0, start), matchCase);
+          post({ type: 'replaced', count: 0, index: currentMatchOffset, all: false });
+          return;
+        }
+
+        editor.executeEdits('rnotes-replace', [{ range: range, text: replacement }]);
+        flushChange();
+        doSearch(term, start + replacement.length, matchCase);
+        post({ type: 'replaced', count: 1, index: currentMatchOffset, all: false });
+      }
+
+      function replaceAll(term, replacement, matchCase) {
+        if (!editor || !term) { return; }
+        matchCase = !!matchCase;
+        var text = model.getValue();
+        var pattern = new RegExp(escapeRegExp(term), matchCase ? 'g' : 'gi');
+        var edits = [];
+        var found;
+        while ((found = pattern.exec(text)) !== null) {
+          edits.push({ range: rangeAt(found.index, found[0].length), text: replacement });
+          if (found[0].length === 0) { pattern.lastIndex++; }
+        }
+        if (!edits.length) {
+          doSearch(term, 0, matchCase);
+          post({ type: 'replaced', count: 0, index: currentMatchOffset, all: true });
+          return;
+        }
+
+        editor.executeEdits('rnotes-replace-all', edits);
+        flushChange();
+        doSearch(term, 0, matchCase);
+        post({ type: 'replaced', count: edits.length, index: currentMatchOffset, all: true });
       }
 
       function sendCursor() {
@@ -346,12 +416,17 @@
             e.preventDefault(); e.stopPropagation(); post({ type: 'save' });
           } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'n') {
             e.preventDefault(); e.stopPropagation(); post({ type: 'new' });
-          } else if (e.ctrlKey && e.shiftKey && key === 'f') {
-            e.preventDefault(); e.stopPropagation(); post({ type: 'findInNote' });
-          } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'f') {
+          } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'r') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'replaceInNote' });
+          } else if (e.ctrlKey && e.shiftKey && !e.altKey && key === 'f') {
             e.preventDefault(); e.stopPropagation(); post({ type: 'searchNotes' });
+          } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'f') {
+            e.preventDefault(); e.stopPropagation(); post({ type: 'findInNote' });
           } else if (e.key === 'F3') {
             e.preventDefault(); e.stopPropagation(); post({ type: 'findNext' });
+          } else if (e.key === 'Escape') {
+            // Left to Monaco as well: the host only clears when a search is live.
+            post({ type: 'clearFind' });
           }
         }, true);
 
@@ -410,7 +485,14 @@
               editor.updateOptions({ lineNumbers: message.value ? 'on' : 'off' });
               break;
             case 'search':
-              doSearch(message.term || '', message.start || 0);
+              doSearch(message.term || '', message.start || 0, !!message.matchCase);
+              break;
+            case 'replace':
+              replaceOne(message.term || '', message.replacement || '',
+                typeof message.start === 'number' ? message.start : -1, !!message.matchCase);
+              break;
+            case 'replaceAll':
+              replaceAll(message.term || '', message.replacement || '', !!message.matchCase);
               break;
             case 'clearSearch':
               clearSearch();

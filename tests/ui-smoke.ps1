@@ -141,7 +141,7 @@ New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Nul
 $notesDir = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 
 # ---------------------------------------------------------------- launch
@@ -180,7 +180,7 @@ Shot $h "02-typed"
 
 # ---------------------------------------------------------------- search filter
 Activate $h
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 200
 [System.Windows.Forms.SendKeys]::SendWait("Wel")
 Start-Sleep -Milliseconds 600
@@ -190,7 +190,7 @@ $proc.Refresh()
 Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "search 'Wel' narrows the list to Welcome: '$($proc.MainWindowTitle)'"
 Shot $h "03-search"
 Activate $h
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}{ESC}")
 Start-Sleep -Milliseconds 400
 
@@ -251,7 +251,7 @@ Assert ($wrapped -ne $null -and ((Get-Content -Raw -LiteralPath $wrapped.FullNam
 Shot $h2 "08-wordwrap"
 
 # ---------------------------------------------------------------- search creates a note
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 200
 [System.Windows.Forms.SendKeys]::SendWait("Quokka{ENTER}")
 Start-Sleep -Milliseconds 900

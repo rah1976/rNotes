@@ -668,11 +668,14 @@ namespace rNotes
                 "  this guide back if you remove it\r\n" +
                 "- The gear button opens the settings window, where you pick the font and size\r\n" +
                 "- Changes save ten seconds after you stop typing, and immediately on Ctrl+S\r\n" +
-                "- Ctrl+N new note, Ctrl+F search, Ctrl+S save now\r\n" +
+                "- Ctrl+N new note, Ctrl+F find in this note, Ctrl+S save now\r\n" +
                 "- Ctrl+wheel over the editor makes the font bigger or smaller\r\n" +
                 "- The icons above the editor export this note as HTML or PDF into the exports folder\r\n" +
                 "- Exporting asks whether you want light or dark colors\r\n" +
-                "- Ctrl+Shift+F searches inside this note; Enter or F3 next, Shift+Enter previous, Esc clears\r\n" +
+                "- Ctrl+F finds in this note: Enter or F3 next, Shift+Enter previous, Esc clears\r\n" +
+                "- Ctrl+R finds and replaces, with an Aa button for Match case; the text stays\r\n" +
+                "  when you switch notes, and Esc or the X clears it\r\n" +
+                "- Ctrl+Shift+F searches the note list; Enter opens the match or creates a note\r\n" +
                 "- The X in a search box clears it; the sidebar X shows every note again\r\n";
         }
     }

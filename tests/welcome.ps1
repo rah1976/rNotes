@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-welcome"
 )
@@ -122,7 +122,7 @@ function StatusText($h) {
 if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
 $notes = Join-Path $WorkDir "rNotes\notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 $cfg = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfg) { Remove-Item $cfg -Force }
 

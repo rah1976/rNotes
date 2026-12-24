@@ -27,14 +27,14 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 $order = @(
   "ui-smoke", "welcome", "hover", "scrollbar", "notes-io", "titles", "restore",
   "menus", "trim", "close-guard", "zoom-center", "long-name", "exports", "export-speed",
-  "find", "find-many", "monaco", "focus-caret", "switch-race", "font-picker"
+  "find", "replace", "find-many", "monaco", "focus-caret", "switch-race", "font-picker"
 )
 
 # The default tier: the harnesses that pay for themselves on any ordinary change.
 # Run -Only monaco for editor/handshake changes, -Only exports for the exporters,
 # and -Full (all of the above plus welcome, hover, scrollbar, restore, menus, trim,
 # zoom-center, long-name, focus-caret and font-picker) before a release.
-$quick = @("ui-smoke", "notes-io", "find", "exports", "close-guard", "titles")
+$quick = @("ui-smoke", "notes-io", "find", "replace", "exports", "close-guard", "titles")
 
 if ($List) {
   Write-Output "quick (default):"

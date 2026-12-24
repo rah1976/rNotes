@@ -27,9 +27,6 @@
     <EmbeddedResource Include="assets\App.ico" LogicalName="rNotes.app.ico" />
     <EmbeddedResource Include="assets\monaco.zip" LogicalName="rNotes.monaco.zip" />
     <EmbeddedResource Include="assets\monaco-index.html" LogicalName="rNotes.monaco.html" />
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.Core.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll')" />
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="rNotes.webview2.Microsoft.Web.WebView2.WinForms.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll')" />
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="rNotes.webview2.WebView2Loader.dll" Condition="Exists('$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll')" />
   </ItemGroup>
 
   <ItemGroup>
@@ -57,18 +54,24 @@
     <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
   </Target>
 
-  <!-- The WebView2 files ship inside the exe as resources; WebView2Assets unpacks
-       them into rNotes\lib\dlls on the first Monaco start. Nothing but rNotes.exe
-       (and its config and pdb) belongs beside the exe. -->
-  <Target Name="CheckWebView2Assets" BeforeTargets="PrepareResources" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll')" Text="The Microsoft.Web.WebView2 package files to embed were not found; restore the project." />
-  </Target>
-
+  <!-- The WebView2 files are not packed into the exe: the build leaves them as
+       plain files in rNotes\lib\dlls beside it, where the app loads them from,
+       and the build folder is the portable folder that ships. -->
   <Target Name="ArrangePortableLayout" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(TargetDir)Microsoft.Web.WebView2.Core.dll') Or !Exists('$(TargetDir)Microsoft.Web.WebView2.WinForms.dll') Or !Exists('$(TargetDir)runtimes\win-x64\native\WebView2Loader.dll')"
+           Text="The Microsoft.Web.WebView2 package files were not found in the build output; restore the project." />
+    <ItemGroup>
+      <_WebView2File Include="$(TargetDir)Microsoft.Web.WebView2.Core.dll" />
+      <_WebView2File Include="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" />
+      <_WebView2File Include="$(TargetDir)runtimes\win-x64\native\WebView2Loader.dll" />
+    </ItemGroup>
+    <MakeDir Directories="$(TargetDir)rNotes\lib\dlls" />
+    <Copy SourceFiles="@(_WebView2File)" DestinationFolder="$(TargetDir)rNotes\lib\dlls" SkipUnchangedFiles="true" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Core.dll" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Wpf.dll" />
     <Delete Files="$(TargetDir)WebView2Loader.dll" />
+    <Delete Files="$(TargetDir)rNotes\lib\dlls\.version" />
     <RemoveDir Directories="$(TargetDir)runtimes" />
   </Target>
 

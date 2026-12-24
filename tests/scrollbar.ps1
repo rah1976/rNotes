@@ -120,7 +120,7 @@ foreach ($line in 1..$Notes) {
   Set-Content -LiteralPath (Join-Path $notesDir ($n + ".md")) -Value ($n + "`r`n`r`nbody`r`n") -Encoding UTF8
 }
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $deadline = (Get-Date).AddSeconds(20)

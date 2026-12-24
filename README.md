@@ -43,11 +43,19 @@ the left, the editor on the right.
   export lays the same structure out on Letter pages with built-in fonts. The PDF
   uses WinAnsi text, so characters outside that range become `?`; the HTML export
   keeps full UTF-8.
-- **Search in the note**: the box at the right of the editor toolbar highlights the
-  matches in the open note (up to 5,000 are marked), with the current match stronger.
-  Enter or F3 moves through every match, Shift+Enter to the previous one, and Escape
-  or the X clears the search. The sidebar search box has the same X, which clears the
-  filter and shows every note again.
+- **Find and replace in the note**: `Ctrl+F` puts the caret in the box at the right
+  of the editor toolbar and searches the open note's content as you type,
+  highlighting the matches (up to 5,000 are marked), with the current match
+  stronger. Enter or F3 moves through every match, Shift+Enter to the previous one.
+  `Ctrl+R` opens the replace row under the editor toolbar: Replace (or Enter in the
+  replacement box) replaces the current match and selects the next one, Replace all
+  replaces every match, and the `Aa` button beside the find box makes finding and
+  replacing match case. The find and replace text stay in their boxes when the note
+  switches, so the same string can be found or replaced in the next note without
+  retyping it. Escape in the editor or in a box clears both texts and the highlights
+  and hides the replace row; the X in the find box clears only the search, the X in
+  the replace box only the replacement. The sidebar search box has the same X, which
+  clears the filter and shows every note again.
 - **Search or create**: the box above the list filters as you type; `Enter` opens the
   best match, or creates a note named after the query when nothing matches.
 - **Markdown editing**: word wrap always on, setext/ATX headings, bullets,
@@ -59,19 +67,18 @@ the left, the editor on the right.
   the editor shows line numbers. The settings
   apply immediately and are remembered between runs.
   Monaco keeps the dark palette and word wrap, adds a minimap-free markdown
-  view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `F3` and
-  `Ctrl`+wheel. The caret position in every note is remembered too, so a note
+  view, and answers `Ctrl+S`, `Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Ctrl+Shift+F`, `F3`
+  and `Ctrl`+wheel. The caret position in every note is remembered too, so a note
   reopens where you left it, even after a restart.
-- **Monaco is bundled**: the editor, the WebView2 assemblies and the native
-  loader ship inside the exe. On startup the WebView2 files are checked and
-  unpacked: the page into `rNotes\lib\editor\` and the assemblies into
-  `rNotes\lib\dlls\`, so the app needs no network or installer and the exe
-  alone can build what it needs. It runs in the Microsoft
-  Edge WebView2 Runtime; if that runtime is missing, or the folder cannot be
-  written, rNotes says so before opening a note and stops, rather than falling
-  back to a second editor. Monaco headings are bold and grow with their level
-  (H1 to H4); a heading too long to fit at a larger size stays at body size so
-  its wrapping stays exact.
+- **Monaco is bundled**: the editor page ships inside the exe and is unpacked
+  into `rNotes\lib\editor\` at startup; the WebView2 assemblies and the native
+  loader ship as plain files in `rNotes\lib\dlls\` beside the exe, where the app
+  loads them from, so no network or installer is needed. It runs in the Microsoft
+  Edge WebView2 Runtime; if that runtime is missing, or the WebView2 files are not
+  beside the exe, rNotes says so before opening a note and stops, rather than
+  falling back to a second editor. Monaco headings are bold and grow with their
+  level (H1 to H4); a heading too long to fit at a larger size stays at body size
+  so its wrapping stays exact.
 - **Zoom with `Ctrl`+wheel**: wheel up over the editor steps to the next font size,
   wheel down to the previous one; the choice is written to the settings file
   (`rNotes\lib\cfg\rnotes.cfg`) when the wheel stops.
@@ -94,13 +101,13 @@ the one `rNotes` folder beside it:
 ```
 rNotes.exe
 rNotes.exe.config
-rNotes\                 everything the app writes
+rNotes\                 everything the app writes and the files it ships with
   notes\                your notes as .md files
   exports\              HTML and PDF exports
   lib\                  everything that is not a note or an export
     cfg\                settings and caret positions
       rnotes.cfg        settings and per-note caret positions (created on first run)
-    dlls\               WebView2 assemblies, unpacked from the exe at startup
+    dlls\               the WebView2 assemblies and native loader (ship with the app)
     editor\             Monaco, unpacked from the exe at startup
     webview2\           the WebView2 browser profile, created on first use
 ```
@@ -108,9 +115,10 @@ rNotes\                 everything the app writes
 Copy the folder to another machine and the notes come with it. Deleting
 `rNotes\lib\cfg\rnotes.cfg` only resets window size, font and caret
 preferences; deleting `rNotes\lib\editor\` and `rNotes\lib\webview2\` only costs
-a re-unpack and a fresh browser profile on the next start. Monaco needs the
-Edge WebView2 Runtime; the exe unpacks `rNotes\lib\dlls\` itself at startup. If
-the runtime is missing, install the Evergreen WebView2 Runtime from Microsoft
+a re-unpack and a fresh browser profile on the next start. Keep `rNotes\lib\dlls\`
+with the exe: the WebView2 files are not packed into it, and a folder that lost
+them reports the missing file and stops. Monaco needs the Edge WebView2 Runtime;
+if the runtime is missing, install the Evergreen WebView2 Runtime from Microsoft
 (it is present on Windows 11 by default) before starting rNotes.
 
 Folders from older layouts (`notes\`, `exports\`, `editor\`, `webview2\` and the
@@ -129,15 +137,18 @@ note.
 | Key | Action |
 | --- | --- |
 | `Ctrl+N` | New note |
-| `Ctrl+F` | Focus the search box |
+| `Ctrl+F` | Find in the note |
+| `Ctrl+R` | Find and replace in the note |
 | `Ctrl+S` | Save now |
 | `Ctrl`+wheel | Larger (`up`) or smaller (`down`) editor font |
-| `Ctrl+Shift+F` | Focus the in-note search |
-| `Enter` in the in-note search | Next match |
-| `Shift+Enter` in the in-note search | Previous match |
-| `Esc` in the in-note search | Clear the search |
-| `F3` | Next match, or focus the in-note search |
-| `X` in either search box | Clear the search |
+| `Ctrl+Shift+F` | Focus the sidebar search box (search notes) |
+| `Enter` in the find box | Next match |
+| `Shift+Enter` in the find box | Previous match |
+| `Enter` in the replace box | Replace the current match, then next |
+| `Esc` in the find or replace box, or in the editor | Clear find and replace |
+| `F3` | Next match, or focus the find box |
+| `X` in the find box | Clear the search |
+| `X` in the replace box | Clear the replacement |
 | `Enter` in search | Open the match, or create a note |
 | `Esc` in search | Clear the filter |
 | `Enter` in the list | Move focus into the editor |
@@ -152,11 +163,12 @@ Visual Studio is not).
 dotnet build rNotes.sln -c Release
 ```
 
-The build restores `Microsoft.Web.WebView2` and embeds the Monaco zip and the
-WebView2 assemblies in the exe; the executable lands in `bin\Release\net481\`
-with no DLLs beside it. The build is x64 so the embedded WebView2 loader matches
-the 64-bit browser runtime. Copy the whole folder, not just `rNotes.exe`, to take
-the notes along; the exe carries the WebView2 files and unpacks them on startup.
+The build restores `Microsoft.Web.WebView2`, embeds the Monaco zip and page in
+the exe, and puts the WebView2 assemblies and native loader as plain files in
+`rNotes\lib\dlls\` beside it; the executable lands in `bin\Release\net481\` with
+nothing else beside it. The build is x64 so the WebView2 loader matches the
+64-bit browser runtime. Copy the whole folder, not just `rNotes.exe`: it carries
+`rNotes\lib\dlls\`, which the app needs to start.
 
 The build number increments on every compile (`buildnumber.txt`), so the version
 runs `1.1.z` where `z` counts builds; the assembly version, the file version and
@@ -176,13 +188,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-suite.ps1 -List
 ```
 
 The suite has two tiers so a small change does not pay for the whole sweep. The
-default run is the quick tier - `ui-smoke`, `notes-io`, `find`, `exports`,
-`close-guard` and `titles`, about two and a half minutes - and covers the
-ordinary note flows. The other harnesses are on demand: `-Full` runs all twenty
-(about seven minutes), and `-Only` names any harness or leading fragment for the
-area a change touches (`-Only monaco` after an editor or handshake change,
-`-Only exports,export-speed` for the exporters, `-Only switch-race` for the
-note-switch handshake). `-List` prints the two tiers.
+default run is the quick tier - `ui-smoke`, `notes-io`, `find`, `replace`,
+`exports`, `close-guard` and `titles`, about three and a half minutes - and
+covers the ordinary note flows. The other harnesses are on demand: `-Full` runs
+all twenty-one (about eight minutes), and `-Only` names any harness or leading
+fragment for the area a change touches (`-Only monaco` after an editor or
+handshake change, `-Only exports,export-speed` for the exporters, `-Only
+switch-race` for the note-switch handshake). `-List` prints the two tiers.
 
 The suite prints one line per harness (`PASS` count, `FAIL` count, seconds),
 repeats the failures at the end, keeps each harness's full output in
@@ -221,6 +233,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/long-name.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/exports.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/export-speed.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/find.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/replace.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/find-many.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/monaco.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/focus-caret.ps1
@@ -270,23 +283,28 @@ without touching the first files, a third HTML export skips to `Alpha 3.html`,
 and Escape cancels before the theme dialog; Tab to Cancel and Enter also cancels
 without writing a file. `export-speed.ps1` calls the PDF exporter directly and
 fails if an 8 000-character unbroken word, a 16 000-character one or a code block
-with an 8 000-character line takes more than 1.5 s. `find.ps1` drives both search boxes: the sidebar filter
-and its X, match counts, Enter, F3 and Shift+Enter navigation, the in-note X, the
-no-match message and Escape. `find-many.ps1` puts 1 200 matches in a note and
+with an 8 000-character line takes more than 1.5 s. `find.ps1` drives both search
+boxes: Ctrl+F in the note, match counts, Enter, F3 and Shift+Enter navigation, the
+Match case button, the find text surviving a note switch, Escape in the editor, the
+find box X, the no-match message, and Ctrl+Shift+F for the sidebar filter and its
+X. `replace.ps1` drives Ctrl+R: replacing the current match with Enter, Replace
+all, the Match case option, the find and replace text surviving a note switch, the
+replace box X clearing only the replacement, the find box X clearing only the
+search, and Escape clearing both. `find-many.ps1` puts 1 200 matches in a note and
 checks that the count is complete and that Shift+Enter from the first match jumps
-to the last one, past Monaco's 999-match default limit. `monaco.ps1` starts the app, checks that the exe
-unpacks the WebView2 files into `rNotes\lib\dlls` during startup, proves the
-WebView2 window is alive, types and saves with `Ctrl+S` and autosave, searches
-inside the note, hides and shows the line numbers from the settings window
-(checking the gutter shift and the restart handshake), restarts, saves on a
-note switch and on close, proves a folder holding only the exe still starts,
-and blocks the dlls folder to prove the app reports the failed unpack and stops
-before showing a note. `focus-caret.ps1` clicks
+to the last one, past Monaco's 999-match default limit. `monaco.ps1` starts the app,
+checks that the WebView2 files ship in `rNotes\lib\dlls`, proves the WebView2
+window is alive, types and saves with `Ctrl+S` and autosave, searches inside the
+note, hides and shows the line numbers from the settings window (checking the
+gutter shift and the restart handshake), restarts, saves on a note switch and on
+close, and proves a folder holding only the exe (or missing the WebView2 loader)
+reports the missing file and stops before showing a note. `focus-caret.ps1` clicks
 between notes and types without touching the editor first, checks that the caret
 stays where it was left in each note, and restarts to prove those positions come
 back from the settings file. `switch-race.ps1` types into a 3.4 MB note and clicks
 another note row at once: the switch must not mark the new note dirty or let the
 old note's text into it, and the keystroke must be saved with the note it was
 typed in.
-All twenty run against a copy of the exe (and the WebView2 Runtime) in
-`%TEMP%\...` so your own notes are never touched.
+All twenty-one run against a copy of the app (the exe and `rNotes\lib\dlls`, see
+`tests/app.ps1`) and the WebView2 Runtime in `%TEMP%\...` so your own notes are
+never touched.

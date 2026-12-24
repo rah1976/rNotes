@@ -136,7 +136,7 @@ New-Item -ItemType Directory -Path $notesDir | Out-Null
 Set-Content -LiteralPath (Join-Path $notesDir "Note 01.md") -Value "Note 01`r`n`r`nORIGINAL-ONE`r`n`r`nbody one`r`n" -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $notesDir "Note 02.md") -Value "Note 02`r`n`r`nORIGINAL-TWO`r`n`r`nbody two`r`n" -Encoding UTF8
 if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 $note1 = Join-Path $notesDir "Note 01.md"
 $note2 = Join-Path $notesDir "Note 02.md"
 
@@ -187,7 +187,7 @@ $h = $p.MainWindowHandle
 Remove-Item $notesDir -Recurse -Force
 [Io]::Activate($h)
 
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 200
 [System.Windows.Forms.SendKeys]::SendWait("zz")
 Start-Sleep -Milliseconds 800
@@ -222,7 +222,7 @@ Rename-Item -LiteralPath $notesDir -NewName "notes-held"
 Set-Content -LiteralPath $notesDir -Value "not a folder" -Encoding ASCII
 
 [Io]::Activate($h)
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 250
 [System.Windows.Forms.SendKeys]::SendWait("zzz")
 Start-Sleep -Milliseconds 700

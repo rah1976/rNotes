@@ -45,6 +45,7 @@ namespace rNotes
         private int _pendingSelectLength;
         private string _pendingSearch;
         private int _pendingSearchStart;
+        private bool _pendingSearchCase;
         private bool _pendingSearchSet;
         private bool _pendingFocus;
         private bool _pendingFocusToEnd;
@@ -54,13 +55,18 @@ namespace rNotes
         public event EventHandler NewNoteRequested;
         public event EventHandler SearchNotesRequested;
         public event EventHandler FindInNoteRequested;
+        public event EventHandler ReplaceInNoteRequested;
         public event EventHandler FindNextRequested;
+        public event EventHandler ClearFindRequested;
         public event Action<int> FontZoomRequested;
         public event Action<int, int, int, int> CaretMoved;
         public event Action<string> Failed;
 
         /// <summary>The page's text, answering <see cref="RequestText"/>.</summary>
         public event Action<string> TextReplied;
+
+        /// <summary>A replace finished: matches replaced, next match offset, replace-all.</summary>
+        public event Action<int, int, bool> Replaced;
 
         public MonacoEditorHost()
         {
@@ -250,10 +256,11 @@ namespace rNotes
             }
         }
 
-        public void SetSearch(string term, int start)
+        public void SetSearch(string term, int start, bool matchCase)
         {
             _pendingSearch = term ?? "";
             _pendingSearchStart = start;
+            _pendingSearchCase = matchCase;
             _pendingSearchSet = true;
             if (!_ready)
             {
@@ -267,7 +274,10 @@ namespace rNotes
             }
             Post(new Dictionary<string, object>
             {
-                { "cmd", "search" }, { "term", _pendingSearch }, { "start", _pendingSearchStart }
+                { "cmd", "search" },
+                { "term", _pendingSearch },
+                { "start", _pendingSearchStart },
+                { "matchCase", _pendingSearchCase }
             });
             _pendingSearchSet = false;
         }
@@ -279,6 +289,43 @@ namespace rNotes
             {
                 Post(new Dictionary<string, object> { { "cmd", "clearSearch" } });
             }
+        }
+
+        /// <summary>
+        /// Asks the page to replace the match at <paramref name="start"/> when it is
+        /// still there, then to find the next one. The answer arrives as
+        /// <see cref="Replaced"/>.
+        /// </summary>
+        public void Replace(string term, string replacement, int start, bool matchCase)
+        {
+            if (!_ready)
+            {
+                return;
+            }
+            Post(new Dictionary<string, object>
+            {
+                { "cmd", "replace" },
+                { "term", term ?? "" },
+                { "replacement", replacement ?? "" },
+                { "start", start },
+                { "matchCase", matchCase }
+            });
+        }
+
+        /// <summary>Asks the page to replace every match in the open note.</summary>
+        public void ReplaceAll(string term, string replacement, bool matchCase)
+        {
+            if (!_ready)
+            {
+                return;
+            }
+            Post(new Dictionary<string, object>
+            {
+                { "cmd", "replaceAll" },
+                { "term", term ?? "" },
+                { "replacement", replacement ?? "" },
+                { "matchCase", matchCase }
+            });
         }
 
         public void FocusEditor(bool toEnd)
@@ -408,8 +455,29 @@ namespace rNotes
                     Raise(FindInNoteRequested);
                     break;
 
+                case "replaceInNote":
+                    Raise(ReplaceInNoteRequested);
+                    break;
+
                 case "findNext":
                     Raise(FindNextRequested);
+                    break;
+
+                case "clearFind":
+                    Raise(ClearFindRequested);
+                    break;
+
+                case "replaced":
+                    {
+                        Action<int, int, bool> replaced = Replaced;
+                        if (replaced != null)
+                        {
+                            replaced(
+                                NumberOf(message, "count", 0),
+                                NumberOf(message, "index", -1),
+                                BoolOf(message, "all"));
+                        }
+                    }
                     break;
 
                 case "zoom":
@@ -452,7 +520,10 @@ namespace rNotes
                 string term = _pendingSearch ?? "";
                 Post(new Dictionary<string, object>
                 {
-                    { "cmd", "search" }, { "term", term }, { "start", _pendingSearchStart }
+                    { "cmd", "search" },
+                    { "term", term },
+                    { "start", _pendingSearchStart },
+                    { "matchCase", _pendingSearchCase }
                 });
                 _pendingSearchSet = false;
             }
@@ -539,6 +610,20 @@ namespace rNotes
                 }
             }
             return fallback;
+        }
+
+        private static bool BoolOf(IDictionary<string, object> message, string key)
+        {
+            object value;
+            if (message.TryGetValue(key, out value) && value != null)
+            {
+                if (value is bool)
+                {
+                    return (bool)value;
+                }
+                return string.Equals(value.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
         }
 
         protected override void Dispose(bool disposing)

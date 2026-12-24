@@ -146,7 +146,7 @@ foreach ($dir in @($notes, $exports)) {
 New-Item -ItemType Directory -Path $notes | Out-Null
 $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $fence = ([string][char]96) * 3
 $markdown = "Alpha`r`n=====`r`n`r`nA **bold** word, an *italic* word and ``code``.`r`n`r`n## Section`r`n`r`n- first`r`n- second`r`n`r`n1. one`r`n2. two`r`n`r`n> quoted`r`n`r`n" + $fence + "`r`ncode <tag>`r`n" + $fence + "`r`n`r`n[link](https://example.com)`r`n"

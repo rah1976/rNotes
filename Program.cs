@@ -18,17 +18,19 @@ namespace rNotes
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // Monaco is the only editor. Unpack the bundled WebView2 files and
-            // prove the runtime is installed before the window is built, so a
-            // missing runtime is reported once, up front, rather than after the
-            // user has typed into a note.
+            // Monaco is the only editor. Its page and zip are embedded in the exe,
+            // but the WebView2 assemblies and native loader are plain files in
+            // rNotes\lib\dlls beside it. Check they are there, and that the runtime
+            // is installed, before the window is built, so a folder that lost them
+            // is reported once, up front, rather than after the user has typed into
+            // a note.
             string assetError;
-            if (!WebView2Assets.EnsureExtracted(out assetError))
+            if (!WebView2Assets.EnsureInstalled(out assetError))
             {
                 MessageBox.Show(
-                    "rNotes could not prepare its WebView2 files." + Environment.NewLine + Environment.NewLine
+                    "rNotes could not find its WebView2 files." + Environment.NewLine + Environment.NewLine
                     + assetError + Environment.NewLine + Environment.NewLine
-                    + "Check that the folder beside rNotes.exe is writable, then start rNotes again.",
+                    + "Keep the rNotes folder (its lib\\dlls holds the WebView2 files) beside rNotes.exe, then start rNotes again.",
                     "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -49,8 +51,8 @@ namespace rNotes
         }
 
         /// <summary>
-        /// The WebView2 assemblies are unpacked into rNotes\lib\dlls by the exe
-        /// itself, so they are resolved from there instead of beside the exe.
+        /// The WebView2 assemblies live in rNotes\lib\dlls beside the exe, so they
+        /// are resolved from there instead of from the exe's own folder.
         /// </summary>
         private static Assembly ResolveFromDlls(object sender, ResolveEventArgs args)
         {

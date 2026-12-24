@@ -610,6 +610,18 @@ namespace rNotes
             base.OnMouseUp(e);
         }
 
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -630,7 +642,8 @@ namespace rNotes
             }
 
             Color fg = _hover ? Color.White : Theme.Text;
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(9, 0, Width - 28, Height), fg,
+            // A button without the drop-down glyph has no arrow to leave room for.
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(9, 0, ShowGlyph ? Width - 28 : Width - 12, Height), fg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             if (ShowGlyph)
@@ -649,6 +662,145 @@ namespace rNotes
             if (Focused)
             {
                 ControlPaint.DrawFocusRectangle(g, new Rectangle(3, 3, Width - 6, Height - 6), fg, Theme.Field);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A small checkable pill for the find bar's Match case option. Checked fills
+    /// orange like a selected row; Enter or Space toggles it from the keyboard.
+    /// </summary>
+    internal sealed class TogglePill : Control
+    {
+        private bool _hover;
+        private bool _down;
+        private bool _checked;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked != value)
+                {
+                    _checked = value;
+                    Invalidate();
+                }
+            }
+        }
+
+        public TogglePill()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                     ControlStyles.Selectable, true);
+            Size = new Size(34, 28);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            BackColor = Theme.Window;
+            Font = Theme.PillFont;
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hover = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hover = false;
+            _down = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _down = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            bool wasDown = _down;
+            _down = false;
+            Invalidate();
+            if (wasDown && e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location))
+            {
+                Toggle();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                Toggle();
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        private void Toggle()
+        {
+            Checked = !Checked;
+            OnClick(EventArgs.Empty);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Window);
+
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill = _checked ? Theme.Accent : (_down ? Theme.Border : (_hover ? Theme.Hover : Theme.Field));
+            Color border = _checked ? Theme.Accent : (_hover || Focused ? Theme.BorderStrong : Theme.Border);
+            using (GraphicsPath path = Theme.RoundedRect(rect, 5))
+            {
+                using (var brush = new SolidBrush(fill))
+                {
+                    g.FillPath(brush, path);
+                }
+                using (var pen = new Pen(border))
+                {
+                    g.DrawPath(pen, path);
+                }
+            }
+
+            Color fg = _checked ? Color.FromArgb(18, 16, 15) : (_hover ? Color.White : Theme.Text);
+            TextRenderer.DrawText(g, Text, Font, rect, fg,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+            if (Focused)
+            {
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(3, 3, Width - 6, Height - 6), fg, fill);
             }
         }
     }

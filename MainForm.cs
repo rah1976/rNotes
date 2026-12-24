@@ -37,7 +37,13 @@ namespace rNotes
         private readonly IconButton _btnExportHtml;
         private readonly IconButton _btnExportPdf;
         private readonly NoteSearchBox _find;
+        private readonly TogglePill _btnCase;
+        private readonly Panel _replaceBar;
+        private readonly NoteSearchBox _replace;
+        private readonly PillButton _btnReplace;
+        private readonly PillButton _btnReplaceAll;
         private int _findIndex = -1;
+        private bool _matchCase;
 
         private readonly StatusBarControl _status;
         private readonly Timer _autosave;
@@ -266,20 +272,32 @@ namespace rNotes
             _btnExportPdf.Location = new Point(38, 6);
             _btnExportPdf.Click += delegate { ExportNote(false); };
 
-            _find = new NoteSearchBox("Search in note");
-            _find.AccessibleName = "Search in note";
+            _find = new NoteSearchBox("Find in note");
+            _find.AccessibleName = "Find in note";
             _find.AccessibleRole = AccessibleRole.Text;
             _find.Dock = DockStyle.Fill;
+            _find.TabIndex = 0;
             _find.QueryChanged += OnFindQueryChanged;
             _find.Submit += OnFindSubmit;
             _find.CancelPressed += OnFindCancel;
 
+            _btnCase = new TogglePill();
+            _btnCase.Text = "Aa";
+            _btnCase.AccessibleName = "Match case";
+            _btnCase.AccessibleRole = AccessibleRole.CheckButton;
+            _btnCase.Dock = DockStyle.Right;
+            _btnCase.Width = 34;
+            _btnCase.TabIndex = 1;
+            _btnCase.Click += delegate { OnMatchCaseChanged(); };
+
             var findHost = new Panel();
             findHost.Dock = DockStyle.Right;
-            findHost.Width = 250;
+            findHost.Width = 290;
             findHost.Padding = new Padding(8, 6, 8, 6);
             findHost.BackColor = Theme.Window;
+            findHost.TabIndex = 0;
             findHost.Controls.Add(_find);
+            findHost.Controls.Add(_btnCase);
 
             _editorToolbar.Controls.Add(_btnExportHtml);
             _editorToolbar.Controls.Add(_btnExportPdf);
@@ -287,12 +305,79 @@ namespace rNotes
 
             _tips.SetToolTip(_btnExportHtml, "Export note to HTML (exports folder)");
             _tips.SetToolTip(_btnExportPdf, "Export note to PDF (exports folder)");
+            _tips.SetToolTip(_btnCase, "Match case");
+
+            // The replace row opens under the editor toolbar with Ctrl+R. The find
+            // and replace text stays in its boxes when the note switches, so the
+            // same string can be found or replaced in the next note without retyping.
+            _replaceBar = new Panel();
+            _replaceBar.Dock = DockStyle.Top;
+            _replaceBar.Height = 40;
+            _replaceBar.BackColor = Theme.Window;
+            _replaceBar.Visible = false;
+            _replaceBar.Padding = new Padding(8, 6, 8, 6);
+            _replaceBar.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border))
+                {
+                    e.Graphics.DrawLine(pen, 0, _replaceBar.Height - 1, _replaceBar.Width, _replaceBar.Height - 1);
+                }
+            };
+
+            _replace = new NoteSearchBox("Replace with");
+            _replace.AccessibleName = "Replace with";
+            _replace.AccessibleRole = AccessibleRole.Text;
+            _replace.Dock = DockStyle.Fill;
+            _replace.TabIndex = 0;
+            _replace.Submit += OnReplaceSubmit;
+            _replace.CancelPressed += OnFindCancel;
+
+            _btnReplace = new PillButton();
+            _btnReplace.ShowGlyph = false;
+            _btnReplace.Text = "Replace";
+            _btnReplace.AccessibleName = "Replace the current match";
+            _btnReplace.AccessibleRole = AccessibleRole.PushButton;
+            _btnReplace.Dock = DockStyle.Right;
+            _btnReplace.Width = 76;
+            _btnReplace.TabStop = true;
+            _btnReplace.TabIndex = 1;
+            _btnReplace.Click += delegate { ReplaceOne(); };
+
+            _btnReplaceAll = new PillButton();
+            _btnReplaceAll.ShowGlyph = false;
+            _btnReplaceAll.Text = "Replace all";
+            _btnReplaceAll.AccessibleName = "Replace every match";
+            _btnReplaceAll.AccessibleRole = AccessibleRole.PushButton;
+            _btnReplaceAll.Dock = DockStyle.Right;
+            _btnReplaceAll.Width = 86;
+            _btnReplaceAll.TabStop = true;
+            _btnReplaceAll.TabIndex = 2;
+            _btnReplaceAll.Click += delegate { ReplaceAll(); };
+
+            var replaceGap = new Panel();
+            replaceGap.Dock = DockStyle.Right;
+            replaceGap.Width = 8;
+            replaceGap.BackColor = Theme.Window;
+
+            _replaceBar.Controls.Add(_replace);
+            _replaceBar.Controls.Add(_btnReplace);
+            _replaceBar.Controls.Add(replaceGap);
+            _replaceBar.Controls.Add(_btnReplaceAll);
+
+            _tips.SetToolTip(_btnReplace, "Replace the current match, then find the next (Enter)");
+            _tips.SetToolTip(_btnReplaceAll, "Replace every match in this note");
 
             var editorPane = new Panel();
             editorPane.Dock = DockStyle.Fill;
             editorPane.BackColor = Theme.Window;
             editorPane.Controls.Add(_editorHost);
+            editorPane.Controls.Add(_replaceBar);
             editorPane.Controls.Add(_editorToolbar);
+            // Tab walks the toolbar's find box and Match case, then the replace
+            // row, then the editor itself.
+            _editorToolbar.TabIndex = 0;
+            _replaceBar.TabIndex = 1;
+            _editorHost.TabIndex = 2;
 
             _split = new SplitContainer();
             _split.Dock = DockStyle.Fill;
@@ -421,6 +506,55 @@ namespace rNotes
             _find.FocusInput();
         }
 
+        /// <summary>
+        /// Ctrl+R opens the replace row. With the find box still empty the caret
+        /// goes there first, so a term can be typed before the replacement; with a
+        /// term already there (kept from the last note, or just searched) the
+        /// caret goes to the replacement box.
+        /// </summary>
+        private void FocusReplaceBox()
+        {
+            if (_currentPath == null)
+            {
+                SetMessage("No note to replace in");
+                return;
+            }
+            _replaceBar.Visible = true;
+            if (_find.Query.Length == 0)
+            {
+                _find.FocusInput();
+            }
+            else
+            {
+                _replace.FocusInput();
+            }
+        }
+
+        private void OnMatchCaseChanged()
+        {
+            _matchCase = _btnCase.Checked;
+            string term = _find.Query;
+            if (term.Length > 0 && _currentPath != null)
+            {
+                ShowFindResult(term, FindInNote(term, 0, true));
+            }
+        }
+
+        /// <summary>
+        /// Escape pressed in the editor clears the find and replace text, the
+        /// highlights and the replace row, like Escape in the boxes themselves.
+        /// A note switch leaves the caret in the editor with the search still
+        /// active, so this is the shortcut that clears it from there.
+        /// </summary>
+        private void OnEscapeFromEditor()
+        {
+            if (_find.Query.Length == 0 && _replace.Query.Length == 0 && _findIndex < 0)
+            {
+                return;
+            }
+            ClearFindAndReplace();
+        }
+
         private void FindNextShortcut()
         {
             if (_currentPath == null)
@@ -446,7 +580,10 @@ namespace rNotes
             host.NewNoteRequested += delegate { NewNote(); };
             host.SearchNotesRequested += delegate { _search.FocusInput(); };
             host.FindInNoteRequested += delegate { FocusFindBox(); };
+            host.ReplaceInNoteRequested += delegate { FocusReplaceBox(); };
             host.FindNextRequested += delegate { FindNextShortcut(); };
+            host.ClearFindRequested += delegate { OnEscapeFromEditor(); };
+            host.Replaced += OnMonacoReplaced;
             host.FontZoomRequested += OnEditorFontZoom;
             host.Failed += OnMonacoFailed;
             host.TextReplied += OnMonacoTextReplied;
@@ -1054,8 +1191,6 @@ namespace rNotes
             }
 
             _currentPath = path;
-            _find.Clear();
-            ClearFind();
             UpdateEditorTools();
 
             int caret = Math.Max(0, Math.Min(_cfg.CaretFor(path), text.Length));
@@ -1103,9 +1238,37 @@ namespace rNotes
             {
                 FocusEditorStart();
             }
-            SetMessage(message ?? _renameWarning ?? "");
             UpdateCountReadout();
+            ApplyFindOnOpen(message ?? _renameWarning ?? "");
             return true;
+        }
+
+        /// <summary>
+        /// The find and replace text stays in its boxes when the note switches, so
+        /// the same string can be searched for (or replaced) in the next note
+        /// without retyping it. The new note is searched again from the top and its
+        /// first match selected; the match count joins whatever message the switch
+        /// already has (a created or reloaded note, for example).
+        /// </summary>
+        private void ApplyFindOnOpen(string baseMessage)
+        {
+            string term = _find.Query;
+            if (term.Length == 0)
+            {
+                ClearFind();
+                SetMessage(baseMessage);
+                return;
+            }
+
+            int index = FindInNote(term, 0, true);
+            _findIndex = index;
+            MonacoEditorHost host = MonacoHost();
+            if (host != null)
+            {
+                host.SetSearch(term, index, _matchCase);
+            }
+            string summary = MatchSummary(term, index);
+            SetMessage(baseMessage.Length > 0 ? baseMessage + " · " + summary : summary);
         }
 
         /// <summary>The line and column the status bar shows for a caret offset.</summary>
@@ -1201,8 +1364,9 @@ namespace rNotes
                 _currentPath = null;
                 _dirty = false;
                 _autosave.Stop();
-                _find.Clear();
-                ClearFind();
+                // The find text stays in its box: the next note that opens is
+                // searched for the same string straight away.
+                _findIndex = -1;
                 UpdateEditorTools();
                 _loading = true;
                 try
@@ -1387,7 +1551,7 @@ namespace rNotes
             }
 
             FocusEditorStart();
-            SetMessage(reloaded ? "Welcome note reloaded" : "Welcome note created");
+            ApplyFindOnOpen(reloaded ? "Welcome note reloaded" : "Welcome note created");
         }
 
         private void OnSearchSubmit(object sender, EventArgs e)
@@ -1965,13 +2129,101 @@ namespace rNotes
 
         private void OnFindCancel(object sender, EventArgs e)
         {
+            ClearFindAndReplace();
+        }
+
+        /// <summary>
+        /// Clears the find and replace text (the X in each box clears only its own),
+        /// the highlights and the replace row, and hands the keyboard back to the
+        /// editor.
+        /// </summary>
+        private void ClearFindAndReplace()
+        {
+            _find.Clear();
+            _replace.Clear();
+            _replaceBar.Visible = false;
             ClearFind();
             FocusEditor();
         }
 
+        /// <summary>Enter in the replace box: replace the current match, then find the next.</summary>
+        private void OnReplaceSubmit(object sender, EventArgs e)
+        {
+            ReplaceOne();
+        }
+
+        private void ReplaceOne()
+        {
+            string term = _find.Query;
+            if (term.Length == 0)
+            {
+                _find.FocusInput();
+                return;
+            }
+            if (_currentPath == null)
+            {
+                return;
+            }
+            MonacoEditorHost host = MonacoHost();
+            if (host == null || !host.IsReady)
+            {
+                return;
+            }
+            // The page edits its own model (so undo and the scroll position
+            // survive), checks that the match is still at the offset, and answers
+            // with the next match's offset and the count it replaced.
+            host.Replace(term, _replace.Query, _findIndex, _matchCase);
+        }
+
+        private void ReplaceAll()
+        {
+            string term = _find.Query;
+            if (term.Length == 0)
+            {
+                _find.FocusInput();
+                return;
+            }
+            if (_currentPath == null)
+            {
+                return;
+            }
+            MonacoEditorHost host = MonacoHost();
+            if (host == null || !host.IsReady)
+            {
+                return;
+            }
+            host.ReplaceAll(term, _replace.Query, _matchCase);
+        }
+
+        /// <summary>
+        /// The page's reply to a replace: how many matches it replaced and the
+        /// offset of the match now selected (-1 when none is left).
+        /// </summary>
+        private void OnMonacoReplaced(int count, int index, bool all)
+        {
+            string term = _find.Query;
+            _findIndex = index;
+            if (count == 0)
+            {
+                SetMessage(term.Length > 0 ? MatchSummary(term, index) : "");
+                return;
+            }
+            if (all)
+            {
+                SetMessage(count == 1 ? "Replaced 1 match" : "Replaced " + count + " matches");
+                return;
+            }
+            int remaining = term.Length > 0 ? CountMatches(term) : 0;
+            string left = remaining == 0
+                ? "no matches left"
+                : (remaining == 1 ? "1 match left" : remaining + " matches left");
+            SetMessage("Replaced 1 match · " + left);
+        }
+
         /// <summary>
         /// Finds the next occurrence after <paramref name="start"/>, wrapping at the
-        /// end of the note. The comparison ignores case.
+        /// end of the note. The Match case button decides whether the comparison
+        /// ignores case.
         /// </summary>
         private int FindInNote(string term, int start, bool forward)
         {
@@ -1980,6 +2232,9 @@ namespace rNotes
             {
                 return -1;
             }
+            StringComparison comparison = _matchCase
+                ? StringComparison.Ordinal
+                : StringComparison.OrdinalIgnoreCase;
 
             if (forward)
             {
@@ -1991,10 +2246,10 @@ namespace rNotes
                 {
                     start = text.Length;
                 }
-                int index = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                int index = text.IndexOf(term, start, comparison);
                 if (index < 0 && start > 0)
                 {
-                    index = text.IndexOf(term, 0, StringComparison.OrdinalIgnoreCase);
+                    index = text.IndexOf(term, 0, comparison);
                 }
                 return index;
             }
@@ -2005,10 +2260,10 @@ namespace rNotes
             }
             int reverseIndex = start < 0
                 ? -1
-                : text.LastIndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                : text.LastIndexOf(term, start, comparison);
             if (reverseIndex < 0 && start < text.Length - 1)
             {
-                reverseIndex = text.LastIndexOf(term, text.Length - 1, StringComparison.OrdinalIgnoreCase);
+                reverseIndex = text.LastIndexOf(term, text.Length - 1, comparison);
             }
             return reverseIndex;
         }
@@ -2017,32 +2272,35 @@ namespace rNotes
         {
             _findIndex = index;
             MonacoEditorHost host = MonacoHost();
-            if (index < 0)
-            {
-                if (host != null)
-                {
-                    host.SetSearch(term, -1);
-                }
-                SetMessage("No matches for \"" + term + "\"");
-                return;
-            }
-
             if (host != null)
             {
-                host.SetSearch(term, index);
+                host.SetSearch(term, index, _matchCase);
+            }
+            SetMessage(MatchSummary(term, index));
+        }
+
+        /// <summary>The status line for a search: the count, or the no-match report.</summary>
+        private string MatchSummary(string term, int index)
+        {
+            if (index < 0)
+            {
+                return "No matches for \"" + term + "\"";
             }
             int count = CountMatches(term);
-            SetMessage(count == 1 ? "1 match" : count + " matches");
+            return count == 1 ? "1 match" : count + " matches";
         }
 
         private int CountMatches(string term)
         {
             string text = CurrentText();
+            StringComparison comparison = _matchCase
+                ? StringComparison.Ordinal
+                : StringComparison.OrdinalIgnoreCase;
             int count = 0;
             int start = 0;
             while (term.Length > 0 && start <= text.Length - term.Length)
             {
-                int index = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                int index = text.IndexOf(term, start, comparison);
                 if (index < 0)
                 {
                     break;
@@ -2077,36 +2335,25 @@ namespace rNotes
             }
             else if (e.Control && e.Shift && e.KeyCode == Keys.F)
             {
-                if (_currentPath == null)
-                {
-                    SetMessage("No note to search");
-                }
-                else
-                {
-                    _find.FocusInput();
-                }
+                _search.FocusInput();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }
             else if (e.Control && e.KeyCode == Keys.F)
             {
-                _search.FocusInput();
+                FocusFindBox();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+            }
+            else if (e.Control && e.KeyCode == Keys.R)
+            {
+                FocusReplaceBox();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }
             else if (e.KeyCode == Keys.F3)
             {
-                if (_currentPath != null)
-                {
-                    if (_find.Query.Length == 0)
-                    {
-                        _find.FocusInput();
-                    }
-                    else
-                    {
-                        OnFindSubmit(this, EventArgs.Empty);
-                    }
-                }
+                FindNextShortcut();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
             }

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-find-many"
 )
@@ -67,7 +67,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $lines = @("Many", "=====", "")
 for ($i = 1; $i -le 1200; $i++) { $lines += "aaa" }
 [IO.File]::WriteAllText((Join-Path $notes "Many.md"), (($lines -join "`r`n") + "`r`n"), $utf8)
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru
 $d = (Get-Date).AddSeconds(20)
@@ -80,7 +80,7 @@ $h = $p.MainWindowHandle
 $status = Wait-Status $h "1201 words" 8000
 Assert ($status -match "1201 words") ("the 1 200-line note is open (" + $status + ")")
 
-[System.Windows.Forms.SendKeys]::SendWait("^+f")
+[System.Windows.Forms.SendKeys]::SendWait("^f")
 Start-Sleep -Milliseconds 250
 [System.Windows.Forms.SendKeys]::SendWait("aaa")
 $status = Wait-Status $h "1200 matches" 4000

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Exe = "",
   [string]$WorkDir = "%TEMP%/rnotes-focus-caret"
 )
@@ -156,7 +156,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
   "width=940", "height=720", "maximized=0", "sidebar=190", "linenumbers=0",
   "font=Segoe UI", "size=11.5", ("last=" + $alpha)
 ), $utf8)
-Copy-Item $Exe (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-App
 $h = $p.MainWindowHandle

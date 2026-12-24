@@ -13,10 +13,14 @@ foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.
 }
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
 
-# The editor toolbar has its own search box for the open note. Ctrl+Shift+F
-# focuses it; typing highlights every match, Enter/F3 moves to the next one,
-# Shift+Enter to the previous one, and Escape or the X clears the search.
-# The sidebar search box has its own X that clears the filter and shows all notes.
+# Ctrl+F finds in the open note's content: the box at the right of the editor
+# toolbar. Typing highlights every match, Enter/F3 moves to the next one,
+# Shift+Enter to the previous one, and the Match case button narrows the search
+# to the exact case. The find text stays in its box when the note switches, so
+# the next note is searched for the same string straight away. Escape in the box
+# or in the editor, or the X in the box, clears it.
+# Ctrl+Shift+F focuses the sidebar search box, which filters the note list and
+# has its own X that clears the filter and shows all notes.
 
 $ErrorActionPreference = "Stop"
 
@@ -115,11 +119,11 @@ if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
 $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $alphaText = "Alpha`r`n=====`r`n`r`none alpha two alpha three`r`n"
-$betaText = "Beta`r`n====`r`n`r`nbody beta`r`n"
+$betaText = "Beta`r`n====`r`n`r`nbody beta alpha`r`n"
 $alphaPath = Join-Path $notes "Alpha.md"
 $betaPath = Join-Path $notes "Beta.md"
 [System.IO.File]::WriteAllText($alphaPath, $alphaText, $utf8)
@@ -131,26 +135,32 @@ $h = $p.MainWindowHandle
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the first note opens ('" + $p.MainWindowTitle + "')")
 
 # ---------------------------------------------------------------- sidebar X
-[System.Windows.Forms.SendKeys]::SendWait("^f")
+[System.Windows.Forms.SendKeys]::SendWait("^+f")
 Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait("Al")
 Start-Sleep -Milliseconds 700
 $status = StatusText $h
-Assert ($status -match "1 note") ("the sidebar search filters to Alpha ('" + $status + "')")
+Assert ($status -match "1 note") ("Ctrl+Shift+F focuses the sidebar search and filters to Alpha ('" + $status + "')")
 
 [FN]::Click($h, 168, 60)
 Start-Sleep -Milliseconds 700
 $status = StatusText $h
+if (-not ($status -match "2 notes")) {
+  # A click can be swallowed while the window settles into the foreground; retry once.
+  [FN]::Click($h, 168, 60)
+  Start-Sleep -Milliseconds 700
+  $status = StatusText $h
+}
 Assert ($status -match "2 notes") ("the sidebar X clears the filter and shows both notes ('" + $status + "')")
 Assert ($p.MainWindowTitle -eq "rNotes - Alpha") "clearing the sidebar search leaves the open note alone"
 
 # ---------------------------------------------------------------- in-note search
-[System.Windows.Forms.SendKeys]::SendWait("^+f")
+[System.Windows.Forms.SendKeys]::SendWait("^f")
 Start-Sleep -Milliseconds 400
 [System.Windows.Forms.SendKeys]::SendWait("alpha")
 Start-Sleep -Milliseconds 800
 $status = StatusText $h
-Assert ($status -match "3 matches") ("the in-note search counts the title and body matches ('" + $status + "')")
+Assert ($status -match "3 matches") ("Ctrl+F searches the note content and counts the title and body matches ('" + $status + "')")
 Assert ($status -match "2 notes") "the note list is not filtered by the in-note search"
 
 # Enter walks forward; Shift+Enter walks back. The count stays the same.
@@ -161,7 +171,7 @@ $status = StatusText $h
 Assert ($status -match "3 matches") ("Enter keeps the match count ('" + $status + "')")
 Assert ((PositionText $status) -ne $before) ("Enter moves to the next match (" + $before + " -> " + (PositionText $status) + ")")
 
-# F3 is the find-next key even when the editor, not the search box, has focus.
+# F3 is the find-next key even when the editor, not the find box, has focus.
 [FN]::Click($h, 600, 340)
 Start-Sleep -Milliseconds 300
 $before = PositionText (StatusText $h)
@@ -176,15 +186,62 @@ Start-Sleep -Milliseconds 400
 $status = StatusText $h
 Assert ($status -match "3 matches") ("Shift+F3 keeps the match count ('" + $status + "')")
 
-# ---------------------------------------------------------------- in-note X
-[FN]::Click($h, 918, 20)
+# ---------------------------------------------------------------- match case
+# The Aa button is the right end of the find box. Checked, only the two lowercase
+# 'alpha' in the body match; the title's 'Alpha' drops out.
+[FN]::Click($h, 915, 20)
 Start-Sleep -Milliseconds 700
 $status = StatusText $h
-Assert (-not ($status -match "matches")) ("the in-note X clears the search ('" + $status + "')")
-Assert ($status -match "2 notes") "clearing the in-note search leaves the list alone"
+Assert ($status -match "2 matches") ("Match case narrows the count to the exact case ('" + $status + "')")
+Assert ($status -match "4:10") ("the first exact-case match is selected (" + (PositionText $status) + ")")
+[FN]::Click($h, 915, 20)
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert ($status -match "3 matches") ("Match case off counts both cases again ('" + $status + "')")
+
+# ---------------------------------------------------------------- persists across notes
+# The find text stays in its box when the note switches: Beta is searched at
+# once for the same term, and switching back searches Alpha again.
+[FN]::Click($h, 90, 113)
+Start-Sleep -Milliseconds 900
+$p.Refresh()
+Assert ($p.MainWindowTitle -eq "rNotes - Beta") ("clicking Beta opens it ('" + $p.MainWindowTitle + "')")
+$status = StatusText $h
+Assert ($status -match "1 match") ("switching notes keeps the find text and searches the new note ('" + $status + "')")
+
+[FN]::Click($h, 90, 92)
+Start-Sleep -Milliseconds 900
+$p.Refresh()
+$status = StatusText $h
+Assert ($status -match "3 matches") ("switching back searches Alpha again ('" + $status + "')")
+
+# ---------------------------------------------------------------- Escape clears
+# Escape in the editor clears the find text and the highlights; F3 then has no
+# term to repeat, and the next typed term is searched from an empty box.
+[FN]::Click($h, 600, 340)
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert (-not ($status -match "matches")) ("Escape in the editor clears the search ('" + $status + "')")
+[System.Windows.Forms.SendKeys]::SendWait("{F3}")
+Start-Sleep -Milliseconds 400
+$status = StatusText $h
+Assert (-not ($status -match "matches")) ("F3 after Escape has no term to repeat ('" + $status + "')")
+[System.Windows.Forms.SendKeys]::SendWait("two")
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert ($status -match "1 match") ("the cleared box takes a new term ('" + $status + "')")
+
+# ---------------------------------------------------------------- find box X
+[FN]::Click($h, 883, 20)
+Start-Sleep -Milliseconds 700
+$status = StatusText $h
+Assert (-not ($status -match "matches")) ("the find box X clears the search ('" + $status + "')")
+Assert ($status -match "2 notes") "clearing the find leaves the list alone"
 
 # ---------------------------------------------------------------- no match
-[System.Windows.Forms.SendKeys]::SendWait("^+f")
+[System.Windows.Forms.SendKeys]::SendWait("^f")
 Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait("zebra")
 Start-Sleep -Milliseconds 800

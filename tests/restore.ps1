@@ -141,7 +141,7 @@ Set-Content -LiteralPath (Join-Path $notes "Alpha.md") -Value "Alpha`r`n=====`r`
 Set-Content -LiteralPath (Join-Path $notes "Beta.md") -Value "Beta`r`n====`r`n`r`nbody beta`r`n" -Encoding UTF8
 $cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
-Copy-Item -Path $Exe -Destination (Join-Path $WorkDir "rNotes.exe") -Force
+& (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 # ---------------------------------------------------------------- first launch
 $p = Start-App
