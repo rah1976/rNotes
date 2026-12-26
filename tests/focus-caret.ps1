@@ -142,13 +142,13 @@ function Cfg($path) {
 
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "notes") -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
 
 $notes = Join-Path $WorkDir "notes"
 $alpha = Join-Path $notes "Alpha.md"
 $beta = Join-Path $notes "Beta.md"
-$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "libs\cfg\rnotes.cfg"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText($alpha, "Alpha`r`n=====`r`n`r`nbody alpha`r`n", $utf8)
 [IO.File]::WriteAllText($beta, "Beta`r`n====`r`n`r`nbody beta`r`n", $utf8)

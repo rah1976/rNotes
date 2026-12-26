@@ -4,7 +4,7 @@ using System.IO;
 namespace rNotes
 {
     /// <summary>
-    /// The Monaco editor ships beside the exe as plain files in rNotes\lib\editor;
+    /// The Monaco editor ships beside the exe as plain files in libs\editor;
     /// the build unpacks them there from assets\monaco.zip and the page, so the app
     /// only has to check they are present before it starts. Nothing is embedded in
     /// the exe and nothing is unpacked at runtime.

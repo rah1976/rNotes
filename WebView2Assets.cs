@@ -6,7 +6,7 @@ namespace rNotes
 {
     /// <summary>
     /// The WebView2 managed assemblies and the native loader ship beside the exe in
-    /// rNotes\lib\dlls, as plain files: nothing is packed into the exe or unpacked
+    /// libs\dlls, as plain files: nothing is packed into the exe or unpacked
     /// at startup. Program resolves the managed assemblies from that folder and
     /// points the loader at it before the first WebView2 environment is created.
     /// </summary>
@@ -39,7 +39,7 @@ namespace rNotes
         }
 
         /// <summary>
-        /// Points WebView2 at the loader in rNotes\lib\dlls. Must run before the first
+        /// Points WebView2 at the loader in libs\dlls. Must run before the first
         /// WebView2 environment is created. Kept out of line so a build without the
         /// files fails here, inside the caller's try, and not while its caller
         /// is being compiled.
@@ -51,7 +51,7 @@ namespace rNotes
         }
 
         /// <summary>
-        /// The browser runtime is separate from the assemblies in rNotes\lib\dlls.
+        /// The browser runtime is separate from the assemblies in libs\dlls.
         /// Called at startup, after <see cref="ConfigureLoader"/>, so a machine
         /// without the Evergreen runtime is told before any note is opened.
         /// </summary>

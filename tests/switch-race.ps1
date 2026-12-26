@@ -76,11 +76,11 @@ function StatusText($h) {
 if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
 $notes = Join-Path $WorkDir "notes"
 New-Item -ItemType Directory -Path $notes -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $alpha = Join-Path $notes "Alpha.md"
 $beta = Join-Path $notes "Beta.md"
-$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "libs\cfg\rnotes.cfg"
 
 # A 3.4 MB note: its change message takes long enough to still be in flight when
 # the click on Beta is handled.

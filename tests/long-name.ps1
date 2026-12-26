@@ -7,11 +7,11 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 
 # A note title longer than Windows likes must still produce a usable file name:
 # the file name (including ".md" and any " 2" suffix) is capped at 250 characters,
@@ -99,7 +99,7 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 $notes = Join-Path $WorkDir "notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 New-Item -ItemType Directory -Path $notes | Out-Null
-$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "libs\cfg\rnotes.cfg"
 if (Test-Path $cfgPath) { Remove-Item $cfgPath -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 

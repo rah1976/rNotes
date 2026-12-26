@@ -29,7 +29,7 @@ its own first line, and the app operates only within its own folder.
   falls back to the first note.
 - **Toolbar**: new note (`+`), focus search, delete note (asks first), the
   welcome guide (recreated if deleted), and settings (gear).
-- **Editor toolbar**: export the open note as HTML or PDF into `rNotes\exports`.
+- **Editor toolbar**: export the open note as HTML or PDF into `exports` beside the exe.
   A dialog asks for light or dark colours; an existing file asks overwrite or
   keep both (`Name 2.html`, ...). HTML keeps headings, lists, quotes, code,
   links, inline formatting and full UTF-8. PDF lays the same structure out on
@@ -51,8 +51,8 @@ its own first line, and the app operates only within its own folder.
 - **Settings** (gear): font face, font size, autosave delay and line numbers;
   applied immediately and remembered. `Ctrl`+wheel also steps the font size.
 - **Bundled editor**: the Monaco page and files ship as plain files in
-  `rNotes\lib\editor\`, the WebView2 assemblies and loader in
-  `rNotes\lib\dlls\`; nothing is unpacked at startup and no network is needed.
+  `libs\editor\`, the WebView2 assemblies and loader in
+  `libs\dlls\`; nothing is unpacked at startup and no network is needed.
   The Microsoft Edge WebView2 Runtime must be installed (present on Windows 11
   by default); if it or the shipped files are missing, rNotes says so and stops.
 - **Welcome guide**: seeded on first run as `Welcome to rNotes.md`; the book
@@ -67,26 +67,26 @@ its own first line, and the app operates only within its own folder.
 ## Portable by design
 
 Everything lives beside `rNotes.exe`, and everything the app writes stays in
-the one `rNotes` folder beside it:
+the one folder it runs from:
 
 ```
 rNotes.exe
 rNotes.exe.config
 notes\                  your notes as .md files
-rNotes\                 everything else the app writes and the files it ships with
-  exports\              HTML and PDF exports
-  lib\
-    cfg\rnotes.cfg      settings and per-note caret positions (created on first run)
-    dlls\               the WebView2 assemblies and native loader (ship with the app)
-    editor\             Monaco as plain files (ship with the app)
-    webview2\           the WebView2 browser profile, created on first use
+exports\                HTML and PDF exports
+libs\                   everything else the app writes and the files it ships with
+  cfg\rnotes.cfg        settings and per-note caret positions (created on first run)
+  dlls\                 the WebView2 assemblies and native loader (ship with the app)
+  editor\               Monaco as plain files (ship with the app)
+  webview2\             the WebView2 browser profile, created on first use
 ```
 
 Copy the folder to another machine and the notes come with it. Deleting
-`rNotes\lib\cfg\rnotes.cfg` only resets preferences; deleting `rNotes\lib\webview2\`
-only costs a fresh browser profile. Keep `rNotes\lib\dlls\` and
-`rNotes\lib\editor\` with the exe: they are part of the app. Folders from older
-layouts (`exports\`, `editor\`, `webview2\`, the WebView2 DLLs beside the exe,
+`libs\cfg\rnotes.cfg` only resets preferences; deleting `libs\webview2\`
+only costs a fresh browser profile. Keep `libs\dlls\` and
+`libs\editor\` with the exe: they are part of the app. Folders from older
+layouts (`rNotes\exports` and `rNotes\lib` with its `cfg`, `dlls`, `editor`
+and `webview2` folders, exports, editor or browser profiles beside the exe,
 notes under `rNotes\notes`, settings beside the exe) are brought into the
 current places on first start, and note paths in the settings follow the move.
 
@@ -118,8 +118,8 @@ dotnet build rNotes.sln -c Release
 ```
 
 The build produces the portable folder in `bin\Release\net481\`: `rNotes.exe`
-(x64), `rNotes.exe.config`, `rNotes\lib\dlls\` (WebView2) and
-`rNotes\lib\editor\` (Monaco, laid out from `assets\monaco.zip` plus
+(x64), `rNotes.exe.config`, `libs\dlls\` (WebView2) and
+`libs\editor\` (Monaco, laid out from `assets\monaco.zip` plus
 `assets\monaco-index.html`). It clears runtime state an earlier run left behind
 (notes, exports, settings, browser profile, symbols), so the folder is what
 ships. It also writes `rNotes-<version>.zip` in the project root: that folder

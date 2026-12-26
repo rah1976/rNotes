@@ -8,11 +8,11 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 
 # Hovering the note list used to repaint every row (and erase the whole control)
 # on each row boundary, which showed up as a flicker. The list now repaints only
@@ -142,7 +142,7 @@ foreach ($line in 1..$Notes) {
   $n = "Note " + ("{0:D2}" -f $line)
   Set-Content -LiteralPath (Join-Path $notesDir ($n + ".md")) -Value ($n + "`r`n" + ("=" * $n.Length) + "`r`n`r`nsample body`r`n") -Encoding UTF8
 }
-if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
+if (Test-Path (Join-Path $WorkDir "libs\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "libs\cfg\rnotes.cfg") -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru

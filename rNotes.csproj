@@ -55,13 +55,13 @@
     <Message Importance="high" Text="rNotes $(Version) (build $(BuildNumber))" />
   </Target>
 
-  <!-- The portable layout: rNotes.exe, its config, rNotes\lib\dlls and
-       rNotes\lib\editor as plain files, all present before the app starts.
-       Nothing is packed into the exe or unpacked at runtime. The WebView2 files
-       come from the package output; the Monaco files are unpacked here from
-       assets\monaco.zip plus assets\monaco-index.html. Runtime state left by an
-       earlier run (notes, exports, settings, browser profile, editor cache, old
-       symbol files) is cleared so the build folder is the folder that ships. -->
+  <!-- The portable layout: rNotes.exe, its config, libs\dlls and libs\editor
+       as plain files, all present before the app starts. Nothing is packed
+       into the exe or unpacked at runtime. The WebView2 files come from the
+       package output; the Monaco files are unpacked here from assets\monaco.zip
+       plus assets\monaco-index.html. Runtime state left by an earlier run
+       (notes, exports, settings, browser profile, editor cache, old symbol
+       files) is cleared so the build folder is the folder that ships. -->
   <Target Name="ArrangePortableLayout" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(TargetDir)Microsoft.Web.WebView2.Core.dll') Or !Exists('$(TargetDir)Microsoft.Web.WebView2.WinForms.dll') Or !Exists('$(TargetDir)runtimes\win-x64\native\WebView2Loader.dll')"
            Text="The Microsoft.Web.WebView2 package files were not found in the build output; restore the project." />
@@ -70,19 +70,19 @@
       <_WebView2File Include="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" />
       <_WebView2File Include="$(TargetDir)runtimes\win-x64\native\WebView2Loader.dll" />
     </ItemGroup>
-    <MakeDir Directories="$(TargetDir)rNotes\lib\dlls" />
-    <Copy SourceFiles="@(_WebView2File)" DestinationFolder="$(TargetDir)rNotes\lib\dlls" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(TargetDir)libs\dlls" />
+    <Copy SourceFiles="@(_WebView2File)" DestinationFolder="$(TargetDir)libs\dlls" SkipUnchangedFiles="true" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Core.dll" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.WinForms.dll" />
     <Delete Files="$(TargetDir)Microsoft.Web.WebView2.Wpf.dll" />
     <Delete Files="$(TargetDir)WebView2Loader.dll" />
-    <Delete Files="$(TargetDir)rNotes\lib\dlls\.version" />
+    <Delete Files="$(TargetDir)libs\dlls\.version" />
     <RemoveDir Directories="$(TargetDir)runtimes" />
 
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$dest = '$(TargetDir)rNotes\lib\editor'; if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }; New-Item -ItemType Directory -Path $dest -Force | Out-Null; Expand-Archive -LiteralPath '$(MSBuildProjectDirectory)\assets\monaco.zip' -DestinationPath $dest -Force&quot;" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\assets\monaco-index.html" DestinationFiles="$(TargetDir)rNotes\lib\editor\index.html" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$dest = '$(TargetDir)libs\editor'; if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }; New-Item -ItemType Directory -Path $dest -Force | Out-Null; Expand-Archive -LiteralPath '$(MSBuildProjectDirectory)\assets\monaco.zip' -DestinationPath $dest -Force&quot;" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\assets\monaco-index.html" DestinationFiles="$(TargetDir)libs\editor\index.html" />
 
-    <RemoveDir Directories="$(TargetDir)notes;$(TargetDir)exports;$(TargetDir)editor;$(TargetDir)webview2;$(TargetDir)rNotes\notes;$(TargetDir)rNotes\exports;$(TargetDir)rNotes\editor;$(TargetDir)rNotes\webview2;$(TargetDir)rNotes\lib\cfg;$(TargetDir)rNotes\lib\webview2" />
+    <RemoveDir Directories="$(TargetDir)notes;$(TargetDir)exports;$(TargetDir)editor;$(TargetDir)webview2;$(TargetDir)rNotes;$(TargetDir)libs\cfg;$(TargetDir)libs\webview2" />
     <Delete Files="$(TargetDir)rnotes.cfg;$(TargetDir)rNotes.pdb" />
   </Target>
 

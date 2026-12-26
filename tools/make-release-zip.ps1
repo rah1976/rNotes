@@ -7,7 +7,7 @@ param(
 
 # Writes the portable folder into a release zip in the project root:
 # rNotes-<version>.zip holds one top-level rNotes\ folder with rNotes.exe, its
-# config and rNotes\lib beside it. Any older rNotes-*.zip in the root is removed
+# config and libs beside it. Any older rNotes-*.zip in the root is removed
 # first, so the root always holds the zip of the build just made.
 
 Add-Type -AssemblyName System.IO.Compression

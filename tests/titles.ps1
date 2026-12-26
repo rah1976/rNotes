@@ -7,11 +7,11 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 
 # A note's first line is its file name: the file follows the line when the note is
 # saved (autosave, Ctrl+S, switching notes), a name that is taken gets a number, and
@@ -169,7 +169,7 @@ New-Item -ItemType Directory -Path $notes | Out-Null
 Set-Content -LiteralPath (Join-Path $notes "Alpha.md") -Value "Alpha`r`n=====`r`n`r`nbody alpha`r`n" -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $notes "Beta.md") -Value "Beta`r`n====`r`n`r`nbody beta`r`n" -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $notes "Taken.md") -Value "Taken`r`n=====`r`n`r`nbelongs to Taken`r`n" -Encoding UTF8
-if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
+if (Test-Path (Join-Path $WorkDir "libs\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "libs\cfg\rnotes.cfg") -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
 
 $p = Start-App

@@ -7,11 +7,11 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 # The welcome guide must exist on first run, showcase every markdown feature, be
 # deletable, and come back from the book button. The status bar must show a word count.
 
@@ -123,7 +123,7 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 $notes = Join-Path $WorkDir "notes"
 if (Test-Path $notes) { Remove-Item $notes -Recurse -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
-$cfg = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
+$cfg = Join-Path $WorkDir "libs\cfg\rnotes.cfg"
 if (Test-Path $cfg) { Remove-Item $cfg -Force }
 
 $p = Start-Process -FilePath (Join-Path $WorkDir "rNotes.exe") -PassThru

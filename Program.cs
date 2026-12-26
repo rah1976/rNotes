@@ -10,8 +10,8 @@ namespace rNotes
         [STAThread]
         private static void Main()
         {
-            // Older builds kept notes\ (and the WebView2 DLLs) beside the exe;
-            // bring them into rNotes\ before anything reads a path.
+            // Older builds kept notes\ (and the WebView2 DLLs) beside the exe or in
+            // rNotes\; bring them into the current layout before anything reads a path.
             AppPaths.MigrateLegacyLayout();
             AppDomain.CurrentDomain.AssemblyResolve += ResolveFromDlls;
 
@@ -20,7 +20,7 @@ namespace rNotes
 
             // Monaco is the only editor. Its page and zip are embedded in the exe,
             // but the WebView2 assemblies and native loader are plain files in
-            // rNotes\lib\dlls beside it. Check they are there, and that the runtime
+            // libs\dlls beside it. Check they are there, and that the runtime
             // is installed, before the window is built, so a folder that lost them
             // is reported once, up front, rather than after the user has typed into
             // a note.
@@ -30,7 +30,7 @@ namespace rNotes
                 MessageBox.Show(
                     "rNotes could not find its WebView2 files." + Environment.NewLine + Environment.NewLine
                     + assetError + Environment.NewLine + Environment.NewLine
-                    + "Keep the rNotes folder (its lib\\dlls holds the WebView2 files) beside rNotes.exe, then start rNotes again.",
+                    + "Keep the libs folder (its dlls folder holds the WebView2 files) beside rNotes.exe, then start rNotes again.",
                     "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -47,7 +47,7 @@ namespace rNotes
                 return;
             }
 
-            // The Monaco page and its files ship in rNotes\lib\editor as plain files,
+            // The Monaco page and its files ship in libs\editor as plain files,
             // laid out by the build. A folder that lost them is reported once, up
             // front, like the WebView2 files.
             string editorError;
@@ -56,7 +56,7 @@ namespace rNotes
                 MessageBox.Show(
                     "rNotes could not find its editor files." + Environment.NewLine + Environment.NewLine
                     + editorError + Environment.NewLine + Environment.NewLine
-                    + "Keep the rNotes folder (its lib\\editor holds the editor) beside rNotes.exe, then start rNotes again.",
+                    + "Keep the libs folder (its editor folder holds the editor) beside rNotes.exe, then start rNotes again.",
                     "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -65,7 +65,7 @@ namespace rNotes
         }
 
         /// <summary>
-        /// The WebView2 assemblies live in rNotes\lib\dlls beside the exe, so they
+        /// The WebView2 assemblies live in libs\dlls beside the exe, so they
         /// are resolved from there instead of from the exe's own folder.
         /// </summary>
         private static Assembly ResolveFromDlls(object sender, ResolveEventArgs args)

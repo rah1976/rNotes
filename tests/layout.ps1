@@ -7,18 +7,20 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg", "fresh", "upgrade", "zip")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg", "fresh", "upgrade", "zip")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 
-# The release folder has every file in place before the app starts: notes\ beside
-# the exe, and the WebView2 and Monaco files under rNotes\lib. Starting the app
-# must not extract anything into rNotes\lib\editor, and notes must be created
-# beside the exe rather than under rNotes. A folder from the previous layout has
-# its notes brought out of rNotes\notes, its old editor caches dropped, and the
-# settings file's last note and caret positions pointed at the new places.
+# The release folder has every file in place before the app starts: notes\,
+# exports\ and libs\ beside the exe, with the WebView2 and Monaco files in
+# libs\dlls and libs\editor. Starting the app must not extract anything into
+# libs\editor or create a folder under rNotes. A folder from the previous layout
+# (exports\ and lib\ under rNotes\) has its exports brought beside the exe, its
+# settings, browser profile and libraries moved into libs\, the old rNotes
+# folder dropped, and the settings file's last note and caret positions pointed
+# at the new places.
 
 $script:fails = 0
 function Assert($cond, $msg) {
@@ -64,12 +66,12 @@ if ($zips.Count -eq 1) {
   }
   Assert ($entries -contains "rNotes/rNotes.exe") "the release zip carries rNotes.exe inside a top-level rNotes folder"
   Assert ($entries -contains "rNotes/rNotes.exe.config") "the release zip carries rNotes.exe.config"
-  Assert ($entries -contains "rNotes/rNotes/lib/dlls/WebView2Loader.dll") "the release zip carries the WebView2 loader"
-  Assert ($entries -contains "rNotes/rNotes/lib/dlls/Microsoft.Web.WebView2.Core.dll") "the release zip carries the WebView2 core assembly"
-  Assert ($entries -contains "rNotes/rNotes/lib/dlls/Microsoft.Web.WebView2.WinForms.dll") "the release zip carries the WebView2 WinForms assembly"
-  Assert ($entries -contains "rNotes/rNotes/lib/editor/index.html") "the release zip carries the Monaco page"
-  Assert ($entries -contains "rNotes/rNotes/lib/editor/vs/editor/editor.main.js") "the release zip carries the Monaco files"
-  $junk = @($entries | Where-Object { $_ -match "(^|/)notes/|/lib/cfg/|/lib/webview2/|/exports/|\.pdb$|\.tmp$|rnotes\.cfg$" })
+  Assert ($entries -contains "rNotes/libs/dlls/WebView2Loader.dll") "the release zip carries the WebView2 loader"
+  Assert ($entries -contains "rNotes/libs/dlls/Microsoft.Web.WebView2.Core.dll") "the release zip carries the WebView2 core assembly"
+  Assert ($entries -contains "rNotes/libs/dlls/Microsoft.Web.WebView2.WinForms.dll") "the release zip carries the WebView2 WinForms assembly"
+  Assert ($entries -contains "rNotes/libs/editor/index.html") "the release zip carries the Monaco page"
+  Assert ($entries -contains "rNotes/libs/editor/vs/editor/editor.main.js") "the release zip carries the Monaco files"
+  $junk = @($entries | Where-Object { $_ -match "(^|/)notes/|/libs/(cfg|webview2)/|/exports/|\.pdb$|\.tmp$|rnotes\.cfg$" })
   Assert ($junk.Count -eq 0) ("the release zip carries no notes, settings, browser profile, exports or symbols (" + ($junk -join ", ") + ")")
 
   $extract = Join-Path $WorkDir "zip"
@@ -81,7 +83,8 @@ if ($zips.Count -eq 1) {
   $p = Start-App $portable
   Assert ($p.MainWindowTitle -like "rNotes - Welcome*") "the app extracted from the release zip starts and seeds its guide"
   Assert (Test-Path -LiteralPath (Join-Path $portable "notes\Welcome to rNotes.md")) "the extracted app keeps its notes inside its own folder"
-  Assert (Test-Path -LiteralPath (Join-Path $portable "rNotes\lib\cfg\rnotes.cfg")) "the extracted app keeps its settings inside its own folder"
+  Assert (Test-Path -LiteralPath (Join-Path $portable "libs\\cfg\\rnotes.cfg")) "the extracted app keeps its settings inside its own folder"
+  Assert (Test-Path -LiteralPath (Join-Path $portable "exports")) "the extracted app creates exports beside the exe"
   Assert (-not (Test-Path -LiteralPath (Join-Path $repo "notes"))) "running the extracted app writes nothing into the project folder"
   Stop-App $p
 }
@@ -89,58 +92,75 @@ if ($zips.Count -eq 1) {
 # ---------------------------------------------------------------- fresh folder
 $fresh = Join-Path $WorkDir "fresh"
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $fresh
-$editorDir = Join-Path $fresh "rNotes\lib\editor"
-Assert (Test-Path (Join-Path $editorDir "index.html")) "the release copy carries the Monaco page in rNotes\lib\editor"
-Assert (Test-Path (Join-Path $fresh "rNotes\lib\dlls\WebView2Loader.dll")) "the release copy carries the WebView2 files in rNotes\lib\dlls"
+$editorDir = Join-Path $fresh "libs\editor"
+Assert (Test-Path (Join-Path $editorDir "index.html")) "the release copy carries the Monaco page in libs\editor"
+Assert (Test-Path (Join-Path $fresh "libs\dlls\WebView2Loader.dll")) "the release copy carries the WebView2 files in libs\dlls"
 $before = EditorSignature $editorDir
 
 $p = Start-App $fresh
 Assert ($p.MainWindowTitle -like "rNotes - Welcome*") "first run opens the seeded guide ('" + $p.MainWindowTitle + "')"
 Assert (Test-Path (Join-Path $fresh "notes\Welcome to rNotes.md")) "first run seeds notes\Welcome to rNotes.md beside the exe"
-Assert (-not (Test-Path (Join-Path $fresh "rNotes\notes"))) "no notes folder is created under rNotes"
-Assert (Test-Path (Join-Path $fresh "rNotes\lib\webview2")) "the browser profile is created under rNotes\lib\webview2"
-Assert (Test-Path (Join-Path $fresh "rNotes\lib\cfg\rnotes.cfg")) "the settings file is created under rNotes\lib\cfg"
-Assert (-not (Test-Path (Join-Path $editorDir ".version"))) "no extraction marker is written into rNotes\lib\editor"
+Assert (-not (Test-Path (Join-Path $fresh "rNotes"))) "no rNotes folder is created beside the exe"
+Assert (Test-Path (Join-Path $fresh "exports")) "the exports folder is created beside the exe"
+Assert (Test-Path (Join-Path $fresh "libs\webview2")) "the browser profile is created under libs\webview2"
+Assert (Test-Path (Join-Path $fresh "libs\\cfg\\rnotes.cfg")) "the settings file is created under libs\cfg"
+Assert (-not (Test-Path (Join-Path $editorDir ".version"))) "no extraction marker is written into libs\editor"
 $after = EditorSignature $editorDir
-Assert ($before -eq $after) "starting the app does not extract or rewrite anything in rNotes\lib\editor"
+Assert ($before -eq $after) "starting the app does not extract or rewrite anything in libs\editor"
 Stop-App $p
 
 # ---------------------------------------------------------------- previous layout
+# The layout up to v1.1.134: exports\ and lib\ (cfg, dlls, editor, webview2)
+# under rNotes\, notes both beside the exe and under rNotes\notes, old editor
+# caches beside the exe and under rNotes. The new build moves exports beside the
+# exe, moves the settings, libraries and browser profile into libs\, drops the
+# old rNotes folder, and points the settings' note paths at the moved notes.
 $up = Join-Path $WorkDir "upgrade"
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $up
 New-Item -ItemType Directory -Path (Join-Path $up "rNotes\lib\cfg") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $up "notes") -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $up "notes\Old.md") -Value "Old`r`n`r`nold beside the exe`r`n" -Encoding UTF8
+New-Item -ItemType Directory -Path (Join-Path $up "exports") -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $up "exports\Beside.html") -Value "<html>beside</html>" -Encoding ASCII
 New-Item -ItemType Directory -Path (Join-Path $up "rNotes\notes") -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $up "rNotes\notes\Alpha.md") -Value "Alpha`r`n=====`r`n`r`nalpha body text`r`n" -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $up "rNotes\notes\Beta.md") -Value "Beta`r`n====`r`n`r`nbeta body`r`n" -Encoding UTF8
 New-Item -ItemType Directory -Path (Join-Path $up "rNotes\exports") -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $up "rNotes\exports\Old.html") -Value "<html>old</html>" -Encoding ASCII
+New-Item -ItemType Directory -Path (Join-Path $up "rNotes\lib\webview2") -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $up "rNotes\lib\webview2\old-profile.txt") -Value "old profile" -Encoding ASCII
+New-Item -ItemType Directory -Path (Join-Path $up "rNotes\lib\dlls") -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $up "rNotes\lib\dlls\old-marker.txt") -Value "old dlls" -Encoding ASCII
 New-Item -ItemType Directory -Path (Join-Path $up "editor") -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $up "editor\stale.txt") -Value "old cache" -Encoding ASCII
 New-Item -ItemType Directory -Path (Join-Path $up "rNotes\editor") -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $up "rNotes\editor\stale.txt") -Value "old cache" -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $up "rNotes\lib\editor\index.html") -Value "old editor" -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $up "rNotes\lib\editor\.version") -Value "monaco-0.58.0-7" -Encoding ASCII
 $oldAlpha = Join-Path $up "rNotes\notes\Alpha.md"
 $oldBeta = Join-Path $up "rNotes\notes\Beta.md"
 $newAlpha = Join-Path $up "notes\Alpha.md"
 $newBeta = Join-Path $up "notes\Beta.md"
-$cfgPath = Join-Path $up "rNotes\lib\cfg\rnotes.cfg"
+$oldCfgPath = Join-Path $up "rNotes\lib\cfg\rnotes.cfg"
+$cfgPath = Join-Path $up "libs\cfg\rnotes.cfg"
 $cfgText = "width=940`r`nheight=720`r`nmaximized=0`r`nsidebar=190`r`nlinenumbers=1`r`nfont=Segoe UI`r`nsize=11.5`r`nlast=" +
   $oldAlpha + "`r`ncaret=5|" + $oldAlpha + "`r`ncaret=6|" + $oldBeta + "`r`n"
-[System.IO.File]::WriteAllText($cfgPath, $cfgText, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($oldCfgPath, $cfgText, (New-Object System.Text.UTF8Encoding($false)))
 
 $p = Start-App $up
-Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the last note reopens after the notes folder moves ('" + $p.MainWindowTitle + "')")
+Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the last note reopens after the layout moves ('" + $p.MainWindowTitle + "')")
 Assert (Test-Path $newAlpha) "notes move out of rNotes\notes to notes beside the exe"
 Assert (Test-Path $newBeta) "every note is moved out of rNotes\notes"
 Assert (Test-Path (Join-Path $up "notes\Old.md")) "notes already beside the exe are kept and merged with"
-Assert (-not (Test-Path (Join-Path $up "rNotes\notes"))) "rNotes\notes is gone after the move"
-Assert ((Test-Path (Join-Path $up "rNotes\exports\Old.html")) -and -not (Test-Path (Join-Path $up "exports"))) "exports stay under rNotes\exports"
+Assert ((Test-Path (Join-Path $up "exports\Old.html")) -and (Test-Path (Join-Path $up "exports\Beside.html"))) "rNotes\exports moves beside the exe and merges with what is there"
+Assert (Test-Path (Join-Path $up "libs\webview2\old-profile.txt")) "the old browser profile moves into libs\webview2"
+Assert (Test-Path (Join-Path $up "libs\editor\index.html")) "the shipped editor stays in libs\editor"
+Assert (-not ((Get-Content -Raw -LiteralPath (Join-Path $up "libs\editor\index.html")).Contains("old editor"))) "the old editor copy is dropped, not kept over the shipped files"
+Assert (-not (Test-Path (Join-Path $up "libs\editor\.version"))) "the old extraction marker is dropped"
+Assert (-not (Test-Path (Join-Path $up "libs\dlls\old-marker.txt"))) "the old rNotes\lib\dlls copy is dropped, not merged"
 Assert (-not (Test-Path (Join-Path $up "editor"))) "an old editor cache beside the exe is dropped"
-Assert (-not (Test-Path (Join-Path $up "rNotes\editor"))) "an old editor cache under rNotes is dropped"
-Assert (-not (Test-Path (Join-Path $up "rNotes\lib\editor\.version"))) "the old extraction marker is dropped from rNotes\lib\editor"
-Assert (Test-Path (Join-Path $up "rNotes\lib\editor\index.html")) "the shipped editor files are left in place"
+Assert (-not (Test-Path (Join-Path $up "rNotes"))) "the old rNotes folder is gone after the migration"
+Assert (Test-Path $cfgPath) "the settings file moves to libs\cfg\rnotes.cfg"
 $cfg = Get-Content -Raw -LiteralPath $cfgPath
 Assert ($cfg -match ("(?m)^last=" + [regex]::Escape($newAlpha) + "\r?$")) "last= follows the notes folder to notes\Alpha.md"
 Assert ($cfg -match ("(?m)^caret=5\|" + [regex]::Escape($newAlpha) + "\r?$")) "the open note's caret follows the notes folder"

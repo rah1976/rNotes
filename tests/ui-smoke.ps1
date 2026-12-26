@@ -8,11 +8,11 @@ if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
+foreach ($junk in @("libs", "rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
-New-Item -ItemType Directory -Path (Join-Path $WorkDir "rNotes\lib\cfg") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $WorkDir "libs\cfg") -Force | Out-Null
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -140,9 +140,9 @@ if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | O
 New-Item -ItemType Directory -Path (Join-Path $WorkDir "shots") -Force | Out-Null
 $notesDir = Join-Path $WorkDir "notes"
 if (Test-Path $notesDir) { Remove-Item $notesDir -Recurse -Force }
-if (Test-Path (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg") -Force }
+if (Test-Path (Join-Path $WorkDir "libs\cfg\rnotes.cfg")) { Remove-Item (Join-Path $WorkDir "libs\cfg\rnotes.cfg") -Force }
 & (Join-Path $PSScriptRoot "app.ps1") -Exe $Exe -WorkDir $WorkDir
-$cfgPath = Join-Path $WorkDir "rNotes\lib\cfg\rnotes.cfg"
+$cfgPath = Join-Path $WorkDir "libs\cfg\rnotes.cfg"
 
 # ---------------------------------------------------------------- launch
 $proc = Start-App
@@ -153,7 +153,7 @@ Shot $h "01-start"
 $welcome = Join-Path $notesDir "Welcome to rNotes.md"
 Assert (Test-Path $welcome) "first run seeds notes\Welcome to rNotes.md"
 Assert ($proc.MainWindowTitle -like "rNotes - Welcome*") "title names the open note: '$($proc.MainWindowTitle)'"
-Assert (Test-Path $cfgPath) "settings file is created under rNotes\\lib\\cfg"
+Assert (Test-Path $cfgPath) "settings file is created under libs\\cfg"
 
 # ---------------------------------------------------------------- new note
 ClickClient $h 22 20

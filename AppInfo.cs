@@ -22,21 +22,16 @@ namespace rNotes
 
     /// <summary>
     /// Everything the app touches lives beside the exe: notes\ holds the user's
-    /// notes, and the rNotes folder holds everything else - exports\, and under
-    /// lib\ the settings file, the WebView2 assemblies, the editor files and the
-    /// browser profile. A layout written by an older build is brought into place
-    /// once.
+    /// notes, exports\ the HTML and PDF exports, and libs\ the support files -
+    /// under cfg\ the settings file, dlls\ the WebView2 assemblies, editor\ the
+    /// editor files and webview2\ the browser profile. A layout written by an
+    /// older build is brought into place once.
     /// </summary>
     internal static class AppPaths
     {
         public static string Root
         {
             get { return AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar); }
-        }
-
-        public static string DataFolder
-        {
-            get { return Path.Combine(Root, "rNotes"); }
         }
 
         public static string NotesFolder
@@ -46,79 +41,93 @@ namespace rNotes
 
         public static string ExportsFolder
         {
-            get { return Path.Combine(DataFolder, "exports"); }
+            get { return Path.Combine(Root, "exports"); }
         }
 
-        public static string LibFolder
+        public static string LibsFolder
         {
-            get { return Path.Combine(DataFolder, "lib"); }
+            get { return Path.Combine(Root, "libs"); }
         }
 
         public static string ConfigFile
         {
-            get { return Path.Combine(LibFolder, "cfg", "rnotes.cfg"); }
+            get { return Path.Combine(LibsFolder, "cfg", "rnotes.cfg"); }
         }
 
         public static string DllsFolder
         {
-            get { return Path.Combine(LibFolder, "dlls"); }
+            get { return Path.Combine(LibsFolder, "dlls"); }
         }
 
         public static string EditorFolder
         {
-            get { return Path.Combine(LibFolder, "editor"); }
+            get { return Path.Combine(LibsFolder, "editor"); }
         }
 
         public static string WebView2Folder
         {
-            get { return Path.Combine(LibFolder, "webview2"); }
+            get { return Path.Combine(LibsFolder, "webview2"); }
         }
 
         /// <summary>
-        /// Brings what older builds wrote into the current layout: notes\ beside
-        /// the exe (moved back out of rNotes\notes where a build kept them there),
-        /// exports\ into rNotes\, the settings file into rNotes\lib\cfg\, the
-        /// WebView2 DLLs into rNotes\lib\dlls\ and the browser profile into
-        /// rNotes\lib\webview2\. An editor folder from an older build was a cache
-        /// unpacked at startup; the editor is shipped as files now, so that folder
-        /// is dropped. A moved notes folder also has the settings file's note paths
-        /// (the last note and the caret positions) pointed at its new place.
+        /// Brings what older builds wrote into the current layout: notes\ and
+        /// exports\ beside the exe, and libs\ holding cfg\, dlls\, editor\ and
+        /// webview2\. Builds up to v1.1.134 kept exports\ and lib\ (with those
+        /// four folders) under rNotes\; older ones also left notes under
+        /// rNotes\notes, the WebView2 DLLs beside the exe or under rNotes\dlls,
+        /// the browser profile beside the exe or under rNotes, and the editor as
+        /// a startup cache under editor\. Each is moved, merged or dropped, and a
+        /// moved notes folder also has the settings file's note paths (the last
+        /// note and the caret positions) pointed at its new place.
         /// </summary>
         public static void MigrateLegacyLayout()
         {
             EnsureFolder(Root);
-            EnsureFolder(DataFolder);
+            EnsureFolder(LibsFolder);
+
+            // The pre-libs layout: rNotes\ held exports\ and lib\ (cfg, dlls, editor, webview2).
+            string legacy = Path.Combine(Root, "rNotes");
+            string legacyLib = Path.Combine(legacy, "lib");
 
             // Notes live next to the exe. A build that kept them under rNotes\notes
             // is brought out; notes already beside the exe stay where they are.
-            string previousNotes = Path.Combine(DataFolder, "notes");
+            string previousNotes = Path.Combine(legacy, "notes");
             bool hadPreviousNotes = Directory.Exists(previousNotes);
             MoveFolder(previousNotes, NotesFolder, true);
 
-            // Exports keep their home under rNotes\; older builds left them beside the exe.
-            MoveFolder(Path.Combine(Root, "exports"), ExportsFolder, true);
+            // Exports live next to the exe now; the previous layout kept them under rNotes\.
+            MoveFolder(Path.Combine(legacy, "exports"), ExportsFolder, true);
 
-            // The editor ships in rNotes\lib\editor now, not as a startup cache. An
-            // older build's marker file in the shipped folder is the one leftover
-            // of that cache; the editor files themselves stay, since they are part
-            // of the app now.
+            // The settings file: rNotes\lib\cfg in the previous layout, beside the exe before that.
+            MoveConfigFile(Path.Combine(legacyLib, "cfg", "rnotes.cfg"));
+            MoveConfigFile(Path.Combine(Root, "rnotes.cfg"));
+
+            // The WebView2 profile is a cache: the current folder wins, an old one is dropped.
+            MoveFolder(Path.Combine(legacyLib, "webview2"), WebView2Folder, false);
+            MoveFolder(Path.Combine(legacy, "webview2"), WebView2Folder, false);
+            MoveFolder(Path.Combine(Root, "webview2"), WebView2Folder, false);
+
+            // The shipped libraries: libs\dlls and libs\editor are part of the app.
+            // An old copy under rNotes\lib is taken where the new folder is missing
+            // and dropped otherwise; an editor cache beside the exe or under rNotes
+            // (unpacked at startup by old builds) is always dropped.
+            MoveFolder(Path.Combine(legacyLib, "dlls"), DllsFolder, false);
+            MoveFolder(Path.Combine(legacyLib, "editor"), EditorFolder, false);
+            RemoveFolder(Path.Combine(legacy, "editor"));
             RemoveFolder(Path.Combine(Root, "editor"));
-            RemoveFolder(Path.Combine(DataFolder, "editor"));
+            MoveDlls(legacy, true);
+            MoveDlls(Root, false);
             RemoveFile(Path.Combine(EditorFolder, ".version"));
 
-            // The WebView2 profile is still created at runtime and keeps its place.
-            MoveFolder(Path.Combine(Root, "webview2"), WebView2Folder, false);
-            MoveFolder(Path.Combine(DataFolder, "webview2"), WebView2Folder, false);
+            // Drop the empty folders the old layout leaves behind.
+            RemoveEmptyFolder(Path.Combine(legacyLib, "cfg"));
+            RemoveEmptyFolder(legacyLib);
+            RemoveEmptyFolder(legacy);
 
-            MoveDlls(Path.Combine(Root), false);
-            MoveDlls(Path.Combine(DataFolder, "dlls"), true);
-
-            MoveConfigFile();
-
-            // The two data folders always exist.
+            // The three data folders always exist.
             EnsureFolder(NotesFolder);
             EnsureFolder(ExportsFolder);
-            EnsureFolder(LibFolder);
+            EnsureFolder(LibsFolder);
 
             if (hadPreviousNotes)
             {
@@ -133,6 +142,23 @@ namespace rNotes
                 if (Directory.Exists(folder))
                 {
                     Directory.Delete(folder, true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private static void RemoveEmptyFolder(string folder)
+        {
+            try
+            {
+                if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0)
+                {
+                    Directory.Delete(folder, false);
                 }
             }
             catch (IOException)
@@ -264,9 +290,8 @@ namespace rNotes
             }
         }
 
-        private static void MoveConfigFile()
+        private static void MoveConfigFile(string source)
         {
-            string source = Path.Combine(Root, "rnotes.cfg");
             if (!File.Exists(source))
             {
                 return;
