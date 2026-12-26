@@ -131,22 +131,6 @@ runs `1.1.z`; assembly version, file version and the status bar all read it.
 
 ## Tests
 
-### Check before running
-
-Never run a harness without first reading `test_status.txt`, the file in the
-folder that holds this repository (one level above the repo folder). It decides
-what may run in this session:
-
-| Value | What may run |
-| --- | --- |
-| `all tests` | Anything: the quick tier, `-Full`, or any single harness. |
-| `only this feature` | Only the harnesses that cover the feature just changed. |
-| `only this feature and related` | Those plus harnesses on the same code path or neighbouring area. |
-| `none` | No harness at all; the documented baseline stands, unverified. |
-
-Read it before every test run, including a single harness and `-Only`, and run
-only what it authorises. A missing or unrecognised value counts as `none`.
-
 The harnesses drive the real executable with mouse and keyboard input and print
 `PASS`/`FAIL` lines (exit code = number of failures). Run them with:
 

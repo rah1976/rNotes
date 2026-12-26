@@ -14,4 +14,5 @@ tests/logs/
 
 # Local working files: not part of the published project
 instructions.md
+local_readme.md
 rNotes-*.zip
