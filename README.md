@@ -176,8 +176,3 @@ are effect-driven through `tests/waits.ps1`.
 
 A single harness still runs on its own: `tests\<name>.ps1`, optionally with
 `-Exe <path>`.
-
-## Audit notes
-
-See `BUGLIST.md` for a summary of the two audit passes and what each finding
-fixed.
