@@ -1,6 +1,6 @@
 ﻿param(
   [string]$Exe = "",
-  [string]$WorkDir = "%TEMP%/rnotes-restore"
+  [string]$WorkDir = (Join-Path $env:TEMP "rnotes-restore")
 )
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }
 

@@ -1,6 +1,6 @@
 param(
   [string]$Exe = "",
-  [string]$Out = "rNotes/tests/shots/app.png",
+  [string]$Out = (Join-Path $PSScriptRoot "shots\app.png"),
   [switch]$KeepOpen
 )
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }

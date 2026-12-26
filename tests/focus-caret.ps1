@@ -1,6 +1,6 @@
 ﻿param(
   [string]$Exe = "",
-  [string]$WorkDir = "%TEMP%/rnotes-focus-caret"
+  [string]$WorkDir = (Join-Path $env:TEMP "rnotes-focus-caret")
 )
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }
 

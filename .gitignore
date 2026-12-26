@@ -11,3 +11,7 @@ webview2/
 __pycache__/
 *.pyc
 tests/logs/
+
+# Local working files: not part of the published project
+instructions.md
+rNotes-*.zip

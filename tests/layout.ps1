@@ -1,13 +1,13 @@
 ﻿param(
   [string]$Exe = "",
-  [string]$WorkDir = "%TEMP%/rnotes-layout"
+  [string]$WorkDir = (Join-Path $env:TEMP "rnotes-layout")
 )
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "bin\Release\net481\rNotes.exe" }
 
 # A working folder reused from an older build can still hold the old beside-the-exe
 # notes\, exports\ and editor\ folders. Remove them (and the app's own data folder)
 # before arranging, so a migration never merges a previous run into this one.
-foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg", "fresh", "upgrade")) {
+foreach ($junk in @("rNotes", "notes", "exports", "editor", "webview2", "rnotes.cfg", "fresh", "upgrade", "zip")) {
   $stale = Join-Path $WorkDir $junk
   if (Test-Path $stale) { Remove-Item $stale -Recurse -Force }
 }
@@ -46,6 +46,44 @@ function EditorSignature($dir) {
   $prefix = $dir.Length
   return (@(Get-ChildItem $dir -Recurse -File | Sort-Object FullName |
             ForEach-Object { $_.FullName.Substring($prefix) + "|" + $_.Length + "|" + $_.LastWriteTimeUtc.Ticks }) -join ";")
+}
+
+# ---------------------------------------------------------------- release zip
+# The Release build also writes rNotes-<version>.zip in the project root: the
+# portable folder under one top-level rNotes\ folder, with no runtime state.
+$repo = Split-Path -Path $PSScriptRoot -Parent
+$zips = @(Get-ChildItem -LiteralPath $repo -Filter "rNotes-*.zip" -File)
+Assert ($zips.Count -eq 1) ("the project root holds one release zip (found " + $zips.Count + ")")
+if ($zips.Count -eq 1) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($zips[0].FullName)
+  try {
+    $entries = @($zip.Entries | Where-Object { $_.Name -ne "" } | ForEach-Object { $_.FullName })
+  } finally {
+    $zip.Dispose()
+  }
+  Assert ($entries -contains "rNotes/rNotes.exe") "the release zip carries rNotes.exe inside a top-level rNotes folder"
+  Assert ($entries -contains "rNotes/rNotes.exe.config") "the release zip carries rNotes.exe.config"
+  Assert ($entries -contains "rNotes/rNotes/lib/dlls/WebView2Loader.dll") "the release zip carries the WebView2 loader"
+  Assert ($entries -contains "rNotes/rNotes/lib/dlls/Microsoft.Web.WebView2.Core.dll") "the release zip carries the WebView2 core assembly"
+  Assert ($entries -contains "rNotes/rNotes/lib/dlls/Microsoft.Web.WebView2.WinForms.dll") "the release zip carries the WebView2 WinForms assembly"
+  Assert ($entries -contains "rNotes/rNotes/lib/editor/index.html") "the release zip carries the Monaco page"
+  Assert ($entries -contains "rNotes/rNotes/lib/editor/vs/editor/editor.main.js") "the release zip carries the Monaco files"
+  $junk = @($entries | Where-Object { $_ -match "(^|/)notes/|/lib/cfg/|/lib/webview2/|/exports/|\.pdb$|\.tmp$|rnotes\.cfg$" })
+  Assert ($junk.Count -eq 0) ("the release zip carries no notes, settings, browser profile, exports or symbols (" + ($junk -join ", ") + ")")
+
+  $extract = Join-Path $WorkDir "zip"
+  if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($zips[0].FullName, $extract)
+  $portable = Join-Path $extract "rNotes"
+  Assert (Test-Path -LiteralPath (Join-Path $portable "rNotes.exe")) "the release zip extracts to an rNotes folder holding rNotes.exe"
+
+  $p = Start-App $portable
+  Assert ($p.MainWindowTitle -like "rNotes - Welcome*") "the app extracted from the release zip starts and seeds its guide"
+  Assert (Test-Path -LiteralPath (Join-Path $portable "notes\Welcome to rNotes.md")) "the extracted app keeps its notes inside its own folder"
+  Assert (Test-Path -LiteralPath (Join-Path $portable "rNotes\lib\cfg\rnotes.cfg")) "the extracted app keeps its settings inside its own folder"
+  Assert (-not (Test-Path -LiteralPath (Join-Path $repo "notes"))) "running the extracted app writes nothing into the project folder"
+  Stop-App $p
 }
 
 # ---------------------------------------------------------------- fresh folder

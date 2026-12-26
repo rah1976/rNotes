@@ -86,4 +86,11 @@
     <Delete Files="$(TargetDir)rnotes.cfg;$(TargetDir)rNotes.pdb" />
   </Target>
 
+  <!-- The release zip in the project root: rNotes-<version>.zip holding the
+       portable folder under one top-level rNotes\ folder. It is rebuilt with
+       every Release build, so the zip always holds the exe beside it. -->
+  <Target Name="PackageRelease" AfterTargets="ArrangePortableLayout" Condition="'$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Release'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\make-release-zip.ps1&quot; -SourceDir &quot;$(TargetDir).&quot; -DestinationDir &quot;$(MSBuildProjectDirectory)&quot; -Version &quot;$(Version)&quot;" />
+  </Target>
+
 </Project>
