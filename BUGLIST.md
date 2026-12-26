@@ -24,7 +24,7 @@ history.
 | B14 | Low | Long status message ran into the caret/word/version readout | measure the right block first |
 | B15 | Low | Unknown font was shown although a fallback was used | record the family actually applied |
 
-## Pass 2 - v1.1.121 (Monaco editor, exports, spelling)
+## Pass 2 - v1.1.121 (Monaco editor, exports)
 
 | # | Severity | Finding | Fix |
 | --- | --- | --- | --- |
@@ -33,8 +33,6 @@ history.
 | B18 | Medium | PDF export went quadratic on a long unbroken line | cached per-character widths |
 | B19 | Medium | Every keystroke sent the whole document and rescanned headings | coalesced changes, debounced headings |
 | B20 | Medium | Settings save still used delete-then-move on the fallback path | shared `SwapIntoPlace` helper |
-| B21 | Low | Spell checking silently stopped above 250,000 characters | feature removed in v1.1.123 |
 | B22 | Low | Enter on Cancel in the export-conflict dialog kept both files | map the focused button |
-| B23 | Low | User-dictionary append without a trailing newline fused words | feature removed in v1.1.123 |
 | B24 | Low | Harness defects (welcome call, default `-Exe`) | fixed |
 | B25 | Low | Stale settings tooltip | updated |
