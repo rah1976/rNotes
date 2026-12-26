@@ -1,8 +1,4 @@
-"""Generate rNotes' .ico: a charcoal tile holding a light-outlined note page.
-
-The artwork is drawn 4x oversampled on a transparent canvas with a soft
-vertical gradient on the tile, downsampled to a 1024 px master, and every
-frame is resized from that master.
+"""Generate rNotes' .ico: a light note page with an orange heading bar.
 
 Frames below 256 px are written as 32bpp bitmaps (System.Drawing.Icon cannot
 parse PNG frames), the 256 px frame stays PNG for Explorer.
@@ -16,58 +12,53 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ico_writer import write_ico  # noqa: E402
 
+PAPER = (244, 242, 238, 255)
+EDGE = (214, 209, 199, 255)
+FOLD = (206, 200, 189, 255)
 ACCENT = (224, 87, 26, 255)
+INK = (154, 148, 136, 255)
 
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 MASTER = 1024
-SCALE = 4
-
-
-def u(value):
-    """Design units (1024 px artboard) to oversampled canvas pixels."""
-    return value / MASTER * (MASTER * SCALE)
-
-
-def gradient_rr(canvas, box, radius, top, bottom, outline, width):
-    """Fill a rounded rectangle with a vertical gradient, then outline it."""
-    left, top_y, right, bottom_y = (int(u(v)) for v in box)
-    w, h = right - left, bottom_y - top_y
-    grad = Image.new("RGBA", (w, h))
-    gd = ImageDraw.Draw(grad)
-    for y in range(h):
-        f = y / max(1, h - 1)
-        col = tuple(int(top[i] + (bottom[i] - top[i]) * f) for i in range(4))
-        gd.line([(0, y), (w, y)], fill=col)
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=u(radius), fill=255)
-    canvas.paste(grad, (left, top_y), mask)
-    ImageDraw.Draw(canvas).rounded_rectangle(
-        [left, top_y, right, bottom_y], radius=u(radius), outline=outline, width=int(u(width)))
 
 
 def draw_master() -> Image.Image:
-    canvas = Image.new("RGBA", (MASTER * SCALE, MASTER * SCALE), (0, 0, 0, 0))
-    d = ImageDraw.Draw(canvas)
+    img = Image.new("RGBA", (MASTER, MASTER), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
 
-    # dark rounded tile with a subtle top-to-bottom gradient
-    gradient_rr(canvas, (48, 48, 976, 976), 190,
-                (44, 43, 43, 255), (22, 21, 21, 255), (66, 64, 62, 255), 10)
+    margin = MASTER * 0.11
+    left = margin
+    top = margin * 0.85
+    right = MASTER - margin
+    bottom = MASTER - margin * 0.85
+    radius = MASTER * 0.075
 
-    # the note page: dark fill, light outline
-    d.rounded_rectangle([u(266), u(196), u(758), u(828)], radius=u(58),
-                        fill=(53, 51, 49, 255), outline=(202, 198, 192, 255), width=int(u(38)))
+    d.rounded_rectangle([left, top, right, bottom], radius=radius, fill=PAPER, outline=EDGE, width=int(MASTER * 0.008))
+
+    # folded corner
+    fold = MASTER * 0.20
+    d.polygon([(right - fold, top), (right, top + fold), (right - fold, top + fold)], fill=FOLD)
+    d.line([(right - fold, top), (right - fold, top + fold), (right, top + fold)], fill=EDGE, width=int(MASTER * 0.008))
 
     # orange heading bar
-    d.rounded_rectangle([u(336), u(296), u(688), u(360)], radius=u(32), fill=ACCENT)
+    bx = left + MASTER * 0.115
+    by = top + MASTER * 0.13
+    bw = (right - left) * 0.62
+    bh = MASTER * 0.055
+    d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=bh / 2, fill=ACCENT)
 
-    # three text lines
-    y = 434
-    for w in (300, 236, 272):
-        d.rounded_rectangle([u(336), u(y), u(336 + w), u(y + 42)], radius=u(21),
-                            fill=(162, 158, 152, 255))
-        y += 88
+    # text bars
+    line_h = MASTER * 0.036
+    gap = MASTER * 0.062
+    y = by + bh + MASTER * 0.075
+    widths = [0.62, 0.50, 0.56, 0.34]
+    for w in widths:
+        d.rounded_rectangle(
+            [bx, y, bx + (right - left) * w, y + line_h],
+            radius=line_h / 2, fill=INK)
+        y += gap
 
-    return canvas.resize((MASTER, MASTER), Image.LANCZOS)
+    return img
 
 
 def main() -> None:
