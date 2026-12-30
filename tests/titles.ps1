@@ -258,7 +258,55 @@ Assert (-not (Test-Path (Join-Path $notes "Project.md"))) "the outgoing note lef
 $p.Refresh()
 Assert ($p.MainWindowTitle -eq "rNotes - Taken") ("the clicked note is open ('" + $p.MainWindowTitle + "')")
 
+# ---------------------------------------------------------------- reserved device names
+# CON, NUL, COM1 and the like are Windows devices whatever extension follows, so
+# a note titled after one gets an underscore in its stem and a real file on disk.
+Retype-FirstLine $h "CON"
+Start-Sleep -Milliseconds 300
+Save-Note $notes 1200
+$conFile = Join-Path $notes "CON_.md"
+Assert (Test-Path $conFile) "a reserved device name gets an underscore (CON_.md)"
+Assert (-not (Test-Path (Join-Path $notes "Taken.md"))) "the note left its old file"
+$p.Refresh()
+Assert ($p.MainWindowTitle -eq "rNotes - CON_") ("the device-titled note stays open ('" + $p.MainWindowTitle + "')")
+Assert ((Get-Content -Raw -LiteralPath $conFile) -match "belongs to Taken") "the renamed note keeps its text"
+
+Retype-FirstLine $h "NUL.txt"
+Start-Sleep -Milliseconds 300
+Save-Note $notes 1200
+$nulFile = Join-Path $notes "NUL_.txt.md"
+Assert (Test-Path $nulFile) "a device name before an extension is broken the same way (NUL_.txt.md)"
+Assert (-not (Test-Path $conFile)) "the first device note left its old file"
+Assert ((Get-Content -Raw -LiteralPath $nulFile) -match "^NUL\.txt") "the first line itself is left as typed"
+
 Stop-App $p
+Start-Sleep -Milliseconds 400
+
+# ---------------------------------------------------------------- every numbered name taken
+# FreePath tries Ideas, Ideas 2 ... Ideas 999 and then draws a random suffix; the
+# random name has to be checked against the folder as well. A note titled Ideas
+# arrives while all 999 numbered files already exist.
+Remove-Item (Join-Path $notes "*.md") -Force
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText((Join-Path $notes "Ideas.md"), "Ideas`r`n`r`nfirst`r`n", $utf8)
+for ($n = 2; $n -le 999; $n++) {
+  $title = "Ideas " + $n
+  [IO.File]::WriteAllText((Join-Path $notes ($title + ".md")), ($title + "`r`n`r`ncopy`r`n"), $utf8)
+}
+[IO.File]::WriteAllText((Join-Path $notes "Other.md"), "Ideas`r`n`r`nlate arrival`r`n", $utf8)
+$p3 = Start-App
+Wait-Until { -not (Test-Path (Join-Path $notes "Other.md")) } 8000 | Out-Null
+$loose = @(Get-ChildItem $notes -Filter "Ideas *.md" | Where-Object { $_.BaseName -match '^Ideas [0-9a-f]{8}$' })
+Assert (-not (Test-Path (Join-Path $notes "Other.md"))) "the late note was moved off its temporary name"
+Assert ($loose.Count -eq 1) ("a name past the 999 numbered copies falls back to one random suffix (" + $loose.Count + " found)")
+if ($loose.Count -eq 1) {
+  $moved = Get-Content -Raw -LiteralPath $loose[0].FullName
+  Assert ($moved -match "late arrival") "the moved note is the one titled Ideas"
+  Assert ($moved -match ("^" + [regex]::Escape($loose[0].BaseName))) "the moved note's first line carries the random name"
+}
+Assert (@(Get-ChildItem $notes -Filter "*.md").Count -eq 1000) ("no note was lost or duplicated (" + @(Get-ChildItem $notes -Filter "*.md").Count + ")")
+
+Stop-App $p3
 Start-Sleep -Milliseconds 400
 
 # ---------------------------------------------------------------- the welcome guide

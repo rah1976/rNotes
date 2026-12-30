@@ -18,8 +18,12 @@ namespace rNotes
     /// </summary>
     internal sealed class MonacoEditorHost : UserControl
     {
+        private const int TextReplyTimeoutMs = 5000;
+        private const string EditorUrlPrefix = "https://rnotes.local/";
+
         private readonly WebView2 _web;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private readonly System.Windows.Forms.Timer _textReplyTimer;
 
         private bool _started;
         private bool _ready;
@@ -40,6 +44,14 @@ namespace rNotes
         // already been handled and the reply is the page's current text.
         private int _textRequestSeq;
         private int _pendingTextRequest;
+
+        // The document text of a change or a text reply travels as its own plain
+        // string message right after the small message that announced it, so a
+        // multi-megabyte note never passes through the JSON serializer. These
+        // remember what the next string message belongs to.
+        private string _bulkKind;
+        private int _bulkGen;
+        private int _bulkRequestId;
 
         private int _pendingSelectStart = -1;
         private int _pendingSelectLength;
@@ -65,6 +77,9 @@ namespace rNotes
         /// <summary>The page's text, answering <see cref="RequestText"/>.</summary>
         public event Action<string> TextReplied;
 
+        /// <summary>The page did not answer <see cref="RequestText"/> in time.</summary>
+        public event EventHandler TextReplyTimedOut;
+
         /// <summary>A replace finished: matches replaced, next match offset, replace-all.</summary>
         public event Action<int, int, bool> Replaced;
 
@@ -74,6 +89,9 @@ namespace rNotes
             AccessibleName = "Note editor (Monaco)";
             AccessibleRole = AccessibleRole.Text;
             _json.MaxJsonLength = int.MaxValue;
+            _textReplyTimer = new System.Windows.Forms.Timer();
+            _textReplyTimer.Interval = TextReplyTimeoutMs;
+            _textReplyTimer.Tick += OnTextReplyTimeout;
 
             _web = new WebView2();
             _web.Dock = DockStyle.Fill;
@@ -145,6 +163,7 @@ namespace rNotes
                 core.SetVirtualHostNameToFolderMapping(
                     "rnotes.local", MonacoAssets.Folder, CoreWebView2HostResourceAccessKind.Allow);
                 core.WebMessageReceived += OnWebMessage;
+                core.NavigationStarting += OnNavigationStarting;
                 core.NavigationCompleted += OnNavigationCompleted;
                 core.ProcessFailed += OnProcessFailed;
                 core.Navigate("https://rnotes.local/index.html");
@@ -162,7 +181,7 @@ namespace rNotes
             _docGeneration++;
             if (_ready)
             {
-                Post(new Dictionary<string, object> { { "cmd", "setText" }, { "text", _text }, { "gen", _docGeneration } });
+                PostDocument(new Dictionary<string, object> { { "cmd", "setText" }, { "gen", _docGeneration } }, _text);
             }
         }
 
@@ -179,6 +198,8 @@ namespace rNotes
             _textRequestSeq++;
             _pendingTextRequest = _textRequestSeq;
             Post(new Dictionary<string, object> { { "cmd", "getText" }, { "id", _textRequestSeq } });
+            _textReplyTimer.Stop();
+            _textReplyTimer.Start();
             return _textRequestSeq;
         }
 
@@ -351,10 +372,25 @@ namespace rNotes
             }
         }
 
+        /// <summary>
+        /// Only the bundled editor page may be shown: a dropped link or file must
+        /// not navigate the WebView2 away from rnotes.local.
+        /// </summary>
+        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            if (e != null && (e.Uri == null || !e.Uri.StartsWith(EditorUrlPrefix, StringComparison.OrdinalIgnoreCase)))
+            {
+                e.Cancel = true;
+            }
+        }
+
         private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            if (e != null && !e.IsSuccess)
+            // A navigation this control cancelled reports OperationCanceled; the
+            // page that is already open is left alone, so that is not a failure.
+            if (e != null && !e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
             {
+                StopAccepting();
                 ReportFailure("the editor page could not be loaded (" + e.WebErrorStatus + ")");
             }
         }
@@ -363,16 +399,39 @@ namespace rNotes
         {
             if (e != null)
             {
+                StopAccepting();
                 ReportFailure("the editor process stopped (" + e.ProcessFailedKind + ")");
             }
         }
 
+        /// <summary>
+        /// After a failed page or a dead browser nothing can be posted any more:
+        /// stop sending commands and stop waiting for a text reply that cannot come.
+        /// </summary>
+        private void StopAccepting()
+        {
+            _ready = false;
+            _pendingTextRequest = 0;
+            _bulkKind = null;
+            _textReplyTimer.Stop();
+        }
+
         private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
+            // A message the page posted as a plain string arrives as a JSON string;
+            // the document text of a change or a text reply travels this way and is
+            // read without the JSON serializer.
+            string json = e.WebMessageAsJson;
+            if (json != null && json.Length > 0 && json[0] == '"')
+            {
+                OnBulkText(e.TryGetWebMessageAsString());
+                return;
+            }
+
             Dictionary<string, object> message;
             try
             {
-                message = _json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+                message = _json.Deserialize<Dictionary<string, object>>(json);
             }
             catch (Exception)
             {
@@ -391,33 +450,15 @@ namespace rNotes
                     break;
 
                 case "change":
-                    {
-                        // A change posted for the note that was open before a note
-                        // switch carries the old generation and is dropped: the host
-                        // only accepts text the page wrote for the note open now.
-                        if (NumberOf(message, "gen", -1) != _docGeneration)
-                        {
-                            break;
-                        }
-                        _text = TextOf(message, "text");
-                        EventHandler changed = TextChangedByUser;
-                        if (changed != null)
-                        {
-                            changed(this, EventArgs.Empty);
-                        }
-                    }
+                    // The document itself is the next message, a plain string.
+                    _bulkKind = "change";
+                    _bulkGen = NumberOf(message, "gen", -1);
                     break;
 
                 case "text":
-                    if (NumberOf(message, "id", 0) == _pendingTextRequest && _pendingTextRequest != 0)
-                    {
-                        _pendingTextRequest = 0;
-                        Action<string> replied = TextReplied;
-                        if (replied != null)
-                        {
-                            replied(TextOf(message, "text"));
-                        }
-                    }
+                    // The document itself is the next message, a plain string.
+                    _bulkKind = "text";
+                    _bulkRequestId = NumberOf(message, "id", 0);
                     break;
 
                 case "cursor":
@@ -483,19 +524,54 @@ namespace rNotes
             }
         }
 
+        /// <summary>
+        /// The document text of a change or a text reply, posted as a plain string
+        /// right after the small message that announced it.
+        /// </summary>
+        private void OnBulkText(string text)
+        {
+            string kind = _bulkKind;
+            _bulkKind = null;
+            if (kind == "change")
+            {
+                // A change posted for the note that was open before a note switch
+                // carries the old generation and is dropped: the host only accepts
+                // text the page wrote for the note open now.
+                if (_bulkGen != _docGeneration)
+                {
+                    return;
+                }
+                _text = text ?? "";
+                EventHandler changed = TextChangedByUser;
+                if (changed != null)
+                {
+                    changed(this, EventArgs.Empty);
+                }
+            }
+            else if (kind == "text" && _bulkRequestId != 0 && _bulkRequestId == _pendingTextRequest)
+            {
+                _pendingTextRequest = 0;
+                _textReplyTimer.Stop();
+                Action<string> replied = TextReplied;
+                if (replied != null)
+                {
+                    replied(text ?? "");
+                }
+            }
+        }
+
         private void OnReady()
         {
             _ready = true;
-            Post(new Dictionary<string, object>
+            PostDocument(new Dictionary<string, object>
             {
                 { "cmd", "init" },
-                { "text", _text },
                 { "gen", _docGeneration },
                 { "family", _family },
                 { "size", _size },
                 { "readOnly", _readOnly },
                 { "lineNumbers", _lineNumbers }
-            });
+            }, _text);
 
             if (_pendingSelectStart >= 0)
             {
@@ -546,9 +622,62 @@ namespace rNotes
             }
             catch (Exception)
             {
-                // The browser is going away, or the message is too large for it;
-                // the note itself is still on disk and in the form's cache.
+                // The browser is going away; the note itself is still on disk and
+                // in the form's cache.
             }
+        }
+
+        /// <summary>
+        /// Posts a small command and then the document text as a plain string
+        /// message, which the page applies to the command just before it. The text
+        /// never passes through the JSON serializer.
+        /// </summary>
+        private void PostDocument(Dictionary<string, object> message, string text)
+        {
+            if (!_ready)
+            {
+                return;
+            }
+            Post(message);
+            PostString(text);
+        }
+
+        private void PostString(string text)
+        {
+            if (!_ready || _web.IsDisposed)
+            {
+                return;
+            }
+            try
+            {
+                CoreWebView2 core = _web.CoreWebView2;
+                if (core == null)
+                {
+                    return;
+                }
+                core.PostWebMessageAsString(text ?? "");
+            }
+            catch (Exception)
+            {
+                // The browser is going away; the note itself is still on disk and
+                // in the form's cache.
+            }
+        }
+
+        /// <summary>
+        /// A text request with no answer in time is treated as lost: the pending id
+        /// is cleared so the waiting side can fall back to its cached text instead
+        /// of waiting forever (closing the window waits on the reply).
+        /// </summary>
+        private void OnTextReplyTimeout(object sender, EventArgs e)
+        {
+            _textReplyTimer.Stop();
+            if (_pendingTextRequest == 0)
+            {
+                return;
+            }
+            _pendingTextRequest = 0;
+            Raise(TextReplyTimedOut);
         }
 
         private void ReportFailure(string message)
@@ -624,6 +753,13 @@ namespace rNotes
             if (disposing)
             {
                 _ready = false;
+                _pendingTextRequest = 0;
+                _bulkKind = null;
+                if (_textReplyTimer != null)
+                {
+                    _textReplyTimer.Stop();
+                    _textReplyTimer.Dispose();
+                }
                 if (_web != null)
                 {
                     _web.Dispose();

@@ -33,6 +33,13 @@
         }
       };
 
+      // The document text travels as its own plain string message right after the
+      // small control message, so a multi-megabyte note never goes through JSON.
+      var postWithText = function (header, text) {
+        post(header);
+        post(text);
+      };
+
       var editor = null;
       var model = null;
       var suppress = false;
@@ -144,7 +151,7 @@
       function sendChange() {
         changeTimer = 0;
         if (suppress) { return; }
-        post({ type: 'change', text: model.getValue(), gen: docGen });
+        postWithText({ type: 'change', gen: docGen }, model.getValue());
       }
 
       function queueChange() {
@@ -181,7 +188,7 @@
       // the replaced notice that follows it describe the same document.
       function flushChange() {
         if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
-        post({ type: 'change', text: model.getValue(), gen: docGen });
+        postWithText({ type: 'change', gen: docGen }, model.getValue());
       }
 
       function doSearch(term, start, matchCase) {
@@ -437,15 +444,32 @@
           }
         }, { passive: false, capture: true });
 
+        // The document text arrives as its own plain string message right after
+        // the init or setText command, so it never goes through JSON.
+        var pendingText = null;
+
+        function applyDocumentText(gen, text) {
+          if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
+          docGen = gen || 0;
+          suppress = true;
+          model.setValue(text || '');
+          suppress = false;
+          clearSearch();
+          applyHeadings();
+        }
+
         window.chrome.webview.addEventListener('message', function (event) {
-          var message = event.data || {};
+          var data = event.data;
+          if (typeof data === 'string') {
+            var pending = pendingText;
+            pendingText = null;
+            if (pending) { applyDocumentText(pending.gen, data); }
+            return;
+          }
+          var message = data || {};
           switch (message.cmd) {
             case 'init':
-              if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
-              docGen = message.gen || 0;
-              suppress = true;
-              model.setValue(message.text || '');
-              suppress = false;
+              pendingText = { gen: message.gen || 0 };
               currentPx = toPixels(message.size || 11.5);
               currentFamily = message.family || 'Segoe UI';
               editor.updateOptions({
@@ -454,20 +478,12 @@
                 readOnly: !!message.readOnly,
                 lineNumbers: message.lineNumbers === false ? 'off' : 'on'
               });
-              clearSearch();
-              applyHeadings();
               break;
             case 'setText':
-              if (changeTimer) { clearTimeout(changeTimer); changeTimer = 0; }
-              docGen = message.gen || 0;
-              suppress = true;
-              model.setValue(message.text || '');
-              suppress = false;
-              clearSearch();
-              applyHeadings();
+              pendingText = { gen: message.gen || 0 };
               break;
             case 'getText':
-              post({ type: 'text', id: message.id || 0, text: model.getValue() });
+              postWithText({ type: 'text', id: message.id || 0 }, model.getValue());
               break;
             case 'setFont':
               currentPx = toPixels(message.size || 11.5);

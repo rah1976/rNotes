@@ -13,10 +13,12 @@ its own first line, and the app operates only within its own folder.
 
 - **The first line names the note**: a note starting `Groceries` is stored as
   `Groceries.md` and renamed on the next save when the first line changes. A
-  leading `#` is dropped, characters Windows forbids become spaces, an unusable
-  first line leaves the file alone, and a taken name becomes `Name 2.md` (the
-  first line is updated to carry the same number). A new note starts as
-  `New Note - <guid>` until its first line gives it a name.
+  leading `#` is dropped, characters Windows forbids become spaces, a reserved
+  Windows device name (`CON`, `NUL`, `COM1`, ...) gets an underscore in its stem
+  (`CON` becomes `CON_.md`), an unusable first line leaves the file alone, and a
+  taken name becomes `Name 2.md` (the first line is updated to carry the same
+  number; after `Name 999` a checked random suffix is used). A new note starts
+  as `New Note - <guid>` until its first line gives it a name.
 - **Startup scan**: whitespace before each note's first line is removed, the file
   is renamed to the name its first line asks for, and a note that cannot be read
   or rewritten is skipped.
@@ -53,8 +55,10 @@ its own first line, and the app operates only within its own folder.
 - **Bundled editor**: the Monaco page and files ship as plain files in
   `libs\editor\`, the WebView2 assemblies and loader in
   `libs\dlls\`; nothing is unpacked at startup and no network is needed.
+  The editor shows only the bundled page: navigating anywhere else is blocked.
   The Microsoft Edge WebView2 Runtime must be installed (present on Windows 11
-  by default); if it or the shipped files are missing, rNotes says so and stops.
+  by default); if it or the shipped files are missing or cannot be loaded,
+  rNotes says so and stops.
 - **Welcome guide**: seeded on first run as `Welcome to rNotes.md`; the book
   button brings it back.
 - **Focus follows the note**: clicking or pressing Enter on a note puts the
@@ -157,7 +161,7 @@ are effect-driven through `tests/waits.ps1`.
 | `hover` | selection bar colour, hovered-row tint, repaint of left rows |
 | `scrollbar` | 40 notes: the drawn scrollbar is dark |
 | `notes-io` | unreadable note, failed open, no `.tmp` left, deleted notes folder, create failure reporting |
-| `titles` | first line names the file, taken names, empty/heading first lines, save on switch |
+| `titles` | first line names the file, taken names, empty/heading first lines, save on switch, reserved device names, 999-name fallback |
 | `restore` | last note reopens; deleted or outside `last=` falls back |
 | `layout` | release layout, legacy migration, release zip contents and portability |
 | `menus` | 12 settings opens: GDI/USER handles stay flat |
@@ -170,7 +174,7 @@ are effect-driven through `tests/waits.ps1`.
 | `find` | Ctrl+F, navigation, match case, persistence across notes, Escape, X, sidebar filter |
 | `replace` | Ctrl+R, replace current/all, match case, persistence, X per box, Escape |
 | `find-many` | 1,200 matches: complete count and navigation past Monaco's 999 limit |
-| `monaco` | shipped files, editor alive, save paths, line-number toggle, missing-file stop |
+| `monaco` | shipped files, editor alive, save paths, line-number toggle, missing/damaged-file stop, blocked external navigation |
 | `focus-caret` | per-note caret without touching the editor; survives restart |
 | `switch-race` | typing in a 3.4 MB note then switching at once: no cross-contamination |
 

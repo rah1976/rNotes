@@ -146,6 +146,13 @@ function StatusText($h) {
   if ($bar) { return $bar.Current.Name } else { return "" }
 }
 
+# Every text a window shows (a message box reports its message as one control).
+function WindowTexts($h) {
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+  $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  return (@($all | ForEach-Object { $_.Current.Name }) -join " | ")
+}
+
 function PositionText($status) {
   if ($status -match "(\d+:\d+)") { return $matches[1] } else { return "" }
 }
@@ -487,6 +494,78 @@ Assert ($p.HasExited -or ($p.MainWindowTitle -eq "rNotes")) ("a missing editor p
 Assert (-not ($p.MainWindowTitle -like "rNotes - *")) "no note window is shown when the editor page is missing"
 if (-not $p.HasExited) {
   [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
+}
+
+# ---------------------------------------------------------------- damaged WebView2 file
+# A WebView2 file that is present but cannot be loaded (damaged, blocked, wrong
+# architecture) is named in the startup error, like a missing one.
+$badDir = Join-Path $WorkDir "bad-dll"
+Prepare-Folder $badDir $false
+[System.IO.File]::WriteAllText((Join-Path $badDir "libs\dlls\Microsoft.Web.WebView2.Core.dll"),
+  "not an assembly`r`n", $utf8)
+New-Item -ItemType Directory -Path (Join-Path $badDir "notes") | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $badDir "notes\Alpha.md"),
+  "Alpha`r`n`r`nbody alpha`r`n", $utf8)
+$p = Start-Process -FilePath (Join-Path $badDir "rNotes.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline) {
+  $p.Refresh()
+  if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }
+  Start-Sleep -Milliseconds 150
+}
+$badTitle = ""
+$badText = ""
+if (-not $p.HasExited) {
+  Start-Sleep -Milliseconds 400
+  $p.Refresh()
+  $badTitle = $p.MainWindowTitle
+  $badText = WindowTexts $p.MainWindowHandle
+}
+Assert (-not $p.HasExited) "a damaged WebView2 file reports an error instead of opening a note"
+Assert ($badTitle -eq "rNotes") ("the startup error dialog is shown ('" + $badTitle + "')")
+Assert ($badText -match "Microsoft\.Web\.WebView2\.Core\.dll") "the error names the WebView2 file that could not be loaded"
+Assert ($badText -match "damaged or blocked") "the error says the file may be damaged or blocked"
+if (-not $p.HasExited) {
+  [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  if (-not $p.WaitForExit(5000)) { $p.Kill() }
+}
+
+# ---------------------------------------------------------------- external navigation blocked
+# The editor page is the only page the WebView2 may show. A page script that asks
+# to leave for another site (a dropped link can do this) is cancelled; the zoom
+# message it posts first proves the script ran, and the editor keeps working.
+$navDir = Join-Path $WorkDir "blocked-nav"
+Prepare-Folder $navDir $false
+New-Item -ItemType Directory -Path (Join-Path $navDir "notes") | Out-Null
+$navNote = Join-Path $navDir "notes\Alpha.md"
+[System.IO.File]::WriteAllText($navNote, "Alpha`r`n`r`nbody alpha`r`n", $utf8)
+$navPage = Join-Path $navDir "libs\editor\index.html"
+$inject = "<script>(function () { var t = setInterval(function () { if (document.querySelector('.monaco-editor')) { clearInterval(t); if (window.chrome && window.chrome.webview) { window.chrome.webview.postMessage({ type: 'zoom', direction: 1 }); } window.location.href = 'https://example.com/'; } }, 250); })();</script>"
+$html = [System.IO.File]::ReadAllText($navPage).Replace("</body>", ($inject + "</body>"))
+[System.IO.File]::WriteAllText($navPage, $html, $utf8)
+Assert ($html.Contains("example.com")) "the navigation test page was prepared"
+$p = Start-Process -FilePath (Join-Path $navDir "rNotes.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(20)
+while ((Get-Date) -lt $deadline) { $p.Refresh(); if ($p.MainWindowHandle -ne 0 -or $p.HasExited) { break }; Start-Sleep -Milliseconds 150 }
+Assert ($p.MainWindowHandle -ne 0) "the navigation test app shows its window"
+$navCfg = Join-Path $navDir "libs\cfg\rnotes.cfg"
+$zoomed = Wait-Cfg $navCfg "size" "12" 9000
+Assert $zoomed "the page script ran and its zoom message reached the app"
+Start-Sleep -Milliseconds 2500
+$p.Refresh()
+Assert (-not $p.HasExited) "navigating to another site does not close the app"
+Assert ($p.MainWindowTitle -eq "rNotes - Alpha") ("the note window survives a blocked navigation ('" + $p.MainWindowTitle + "')")
+$h = $p.MainWindowHandle
+[MN]::Activate($h)
+[MN]::Click($h, 500, 300)
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait(" still-here")
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("^s")
+Assert (Wait-ForFileText $navNote "still-here" 6) "the editor still saves after the blocked navigation"
+if (-not $p.HasExited) {
+  $p.CloseMainWindow() | Out-Null
   if (-not $p.WaitForExit(5000)) { $p.Kill() }
 }
 

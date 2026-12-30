@@ -586,6 +586,9 @@ namespace rNotes
             host.FontZoomRequested += OnEditorFontZoom;
             host.Failed += OnMonacoFailed;
             host.TextReplied += OnMonacoTextReplied;
+            // No reply in time (the page stopped answering): carry on with the cached
+            // text, exactly as if the reply had arrived with it.
+            host.TextReplyTimedOut += delegate { OnMonacoTextReplied(null); };
         }
 
         /// <summary>

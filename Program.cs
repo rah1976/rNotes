@@ -7,6 +7,12 @@ namespace rNotes
 {
     internal static class Program
     {
+        /// <summary>
+        /// Why the last WebView2 file in libs\dlls failed to load, if one did:
+        /// a damaged file, a blocked download or the wrong architecture.
+        /// </summary>
+        private static string _loadError;
+
         [STAThread]
         private static void Main()
         {
@@ -35,16 +41,33 @@ namespace rNotes
                 return;
             }
 
-            WebView2Assets.ConfigureLoader();
-            string runtimeError;
-            if (!WebView2Assets.EnsureRuntime(out runtimeError))
+            try
             {
-                MessageBox.Show(
-                    "rNotes needs the Microsoft Edge WebView2 Runtime." + Environment.NewLine + Environment.NewLine
-                    + runtimeError + Environment.NewLine + Environment.NewLine
-                    + "Install the Evergreen WebView2 Runtime from Microsoft, then start rNotes again.",
-                    "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                WebView2Assets.ConfigureLoader();
+                string runtimeError;
+                if (!WebView2Assets.EnsureRuntime(out runtimeError))
+                {
+                    if (ShowLoadFailure())
+                    {
+                        return;
+                    }
+                    MessageBox.Show(
+                        "rNotes needs the Microsoft Edge WebView2 Runtime." + Environment.NewLine + Environment.NewLine
+                        + runtimeError + Environment.NewLine + Environment.NewLine
+                        + "Install the Evergreen WebView2 Runtime from Microsoft, then start rNotes again.",
+                        "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // A file in libs\dlls that exists but cannot be loaded fails here:
+                // report the recorded reason instead of a bare missing assembly.
+                if (ShowLoadFailure())
+                {
+                    return;
+                }
+                throw;
             }
 
             // The Monaco page and its files ship in libs\editor as plain files,
@@ -61,7 +84,20 @@ namespace rNotes
                 return;
             }
 
-            Application.Run(new MainForm());
+            MainForm form;
+            try
+            {
+                form = new MainForm();
+            }
+            catch (Exception)
+            {
+                if (ShowLoadFailure())
+                {
+                    return;
+                }
+                throw;
+            }
+            Application.Run(form);
         }
 
         /// <summary>
@@ -70,19 +106,41 @@ namespace rNotes
         /// </summary>
         private static Assembly ResolveFromDlls(object sender, ResolveEventArgs args)
         {
+            string path = null;
             try
             {
-                string name = new AssemblyName(args.Name).Name;
-                string path = Path.Combine(AppPaths.DllsFolder, name + ".dll");
+                string name = args != null ? new AssemblyName(args.Name).Name : "";
+                path = Path.Combine(AppPaths.DllsFolder, name + ".dll");
                 if (File.Exists(path))
                 {
                     return Assembly.LoadFrom(path);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                // Remember the failing file and why, so the startup check can name
+                // it instead of letting .NET throw a generic missing assembly later.
+                _loadError = (path ?? (args != null ? args.Name : "")) + ": " + ex.Message;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Reports a WebView2 file that exists in libs\dlls but could not be loaded.
+        /// Returns false when no such failure was recorded.
+        /// </summary>
+        private static bool ShowLoadFailure()
+        {
+            if (_loadError == null)
+            {
+                return false;
+            }
+            MessageBox.Show(
+                "rNotes could not load a WebView2 file from libs\\dlls." + Environment.NewLine + Environment.NewLine
+                + _loadError + Environment.NewLine + Environment.NewLine
+                + "The file may be damaged or blocked by Windows. Replace the libs folder with the one in the rNotes release zip, then start rNotes again.",
+                "rNotes", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return true;
         }
     }
 }

@@ -28,6 +28,17 @@ namespace rNotes
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly char[] LineBreaks = { '\r', '\n' };
 
+        /// <summary>
+        /// Names Windows keeps for devices: a file called CON.md opens the console
+        /// whatever extension follows, so these can never be note names.
+        /// </summary>
+        private static readonly string[] ReservedDeviceNames =
+        {
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+        };
+
         /// <summary>Windows allows 255 characters in one file name; the notes stop short of it.</summary>
         public const int MaxFileNameLength = 250;
         private const int MaxTitleLength = MaxFileNameLength - 3; // ".md"
@@ -359,7 +370,16 @@ namespace rNotes
                 }
                 candidate = WithSuffix(title, " " + n);
             }
-            return Path.Combine(Folder, WithSuffix(title, " " + Guid.NewGuid().ToString("N").Substring(0, 8)) + ".md");
+            // Every numbered name is taken as well: fall back to a random suffix,
+            // drawing again until that name is free too.
+            while (true)
+            {
+                string path = Path.Combine(Folder, WithSuffix(title, " " + Guid.NewGuid().ToString("N").Substring(0, 8)) + ".md");
+                if (string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                {
+                    return path;
+                }
+            }
         }
 
         /// <summary>
@@ -400,7 +420,9 @@ namespace rNotes
                 n++;
             }
 
-            File.WriteAllText(path, contents ?? "", Utf8NoBom);
+            // Same temporary-file swap as any other save, so a failure never leaves
+            // a half-written new note behind.
+            Write(path, contents ?? "");
             return path;
         }
 
@@ -606,7 +628,40 @@ namespace rNotes
             {
                 cleaned = cleaned.Substring(0, MaxTitleLength).TrimEnd(' ', '.');
             }
+            // A title naming a Windows device gets an underscore in its stem, so
+            // CON becomes CON_.md and NUL.txt becomes NUL_.txt.md instead of a
+            // write to the console or no file at all.
+            if (IsReservedDeviceName(cleaned))
+            {
+                int dot = cleaned.IndexOf('.');
+                cleaned = dot < 0
+                    ? cleaned + "_"
+                    : cleaned.Substring(0, dot) + "_" + cleaned.Substring(dot);
+                if (cleaned.Length > MaxTitleLength)
+                {
+                    cleaned = cleaned.Substring(0, MaxTitleLength).TrimEnd(' ', '.');
+                }
+            }
             return cleaned;
+        }
+
+        /// <summary>
+        /// True when the part of the name before its first dot is a Windows reserved
+        /// device name. Windows opens the device for such a file whatever extension
+        /// follows, so the name cannot be used for a note.
+        /// </summary>
+        private static bool IsReservedDeviceName(string name)
+        {
+            int dot = name.IndexOf('.');
+            string stem = (dot < 0 ? name : name.Substring(0, dot)).TrimEnd(' ');
+            foreach (string reserved in ReservedDeviceNames)
+            {
+                if (string.Equals(stem, reserved, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public static string TitleTemplate(string title)
